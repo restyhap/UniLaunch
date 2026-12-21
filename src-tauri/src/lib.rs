@@ -1,0 +1,368 @@
+mod apps;
+mod state;
+
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// 默认唤醒热键：macOS 上 Spotlight 占用 Cmd+Space，这里使用 Option+Space。
+const DEFAULT_HOTKEY: &str = "Alt+Space";
+
+#[derive(Clone)]
+pub struct AppState {
+    catalog: Arc<Mutex<Option<apps::Catalog>>>,
+    config_dir: PathBuf,
+    cache_dir: PathBuf,
+    hotkey: Arc<Mutex<Option<String>>>,
+}
+
+impl AppState {
+    fn scan_result(&self, force: bool) -> Result<apps::ScanResult, String> {
+        let mut guard = self
+            .catalog
+            .lock()
+            .map_err(|_| "应用目录状态锁已损坏".to_string())?;
+        if force || guard.is_none() {
+            *guard = Some(apps::scan(&self.cache_dir)?);
+        }
+        guard
+            .as_ref()
+            .map(|catalog| catalog.scan_result())
+            .ok_or_else(|| "应用目录尚未就绪".to_string())
+    }
+
+    fn launch(&self, id: &str) -> Result<(), String> {
+        let guard = self
+            .catalog
+            .lock()
+            .map_err(|_| "应用目录状态锁已损坏".to_string())?;
+        let catalog = guard
+            .as_ref()
+            .ok_or_else(|| "应用目录尚未就绪，请稍后再试".to_string())?;
+        catalog.launch(id)
+    }
+
+    fn reveal(&self, id: &str) -> Result<(), String> {
+        let guard = self
+            .catalog
+            .lock()
+            .map_err(|_| "应用目录状态锁已损坏".to_string())?;
+        let catalog = guard
+            .as_ref()
+            .ok_or_else(|| "应用目录尚未就绪，请稍后再试".to_string())?;
+        catalog.reveal(id)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeInfo {
+    version: &'static str,
+    platform: &'static str,
+    arch: &'static str,
+    config_dir: String,
+    cache_dir: String,
+    hotkey: Option<String>,
+    default_hotkey: &'static str,
+}
+
+#[tauri::command]
+async fn list_apps(state: State<'_, AppState>, force: bool) -> Result<apps::ScanResult, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.scan_result(force))
+        .await
+        .map_err(|err| format!("扫描任务异常终止：{err}"))?
+}
+
+#[tauri::command]
+fn launch_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.launch(&id)
+}
+
+#[tauri::command]
+fn reveal_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.reveal(&id)
+}
+
+#[tauri::command]
+fn load_state(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    state::load(&state.config_dir)
+}
+
+#[tauri::command]
+fn save_state(state: State<'_, AppState>, value: serde_json::Value) -> Result<(), String> {
+    state::save(&state.config_dir, &value)
+}
+
+#[tauri::command]
+fn runtime_info(state: State<'_, AppState>) -> RuntimeInfo {
+    let hotkey = state.hotkey.lock().ok().and_then(|current| current.clone());
+    RuntimeInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        config_dir: state.config_dir.to_string_lossy().to_string(),
+        cache_dir: state.cache_dir.to_string_lossy().to_string(),
+        hotkey,
+        default_hotkey: DEFAULT_HOTKEY,
+    }
+}
+
+#[tauri::command]
+fn set_global_hotkey(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    accelerator: String,
+) -> Result<String, String> {
+    let cleaned = accelerator.trim().to_string();
+    if cleaned.is_empty() {
+        return Err("快捷键不能为空".to_string());
+    }
+    let shortcut: Shortcut = cleaned
+        .parse()
+        .map_err(|err| format!("无法识别快捷键“{cleaned}”：{err}"))?;
+
+    let mut current = state
+        .hotkey
+        .lock()
+        .map_err(|_| "快捷键状态锁已损坏".to_string())?;
+    if current.as_deref() == Some(cleaned.as_str()) {
+        return Ok(cleaned);
+    }
+
+    let manager = app.global_shortcut();
+    // 先注册新的，成功后再注销旧的，避免失败时把用户唯一的热键弄丢。
+    if manager.register(shortcut).is_err() {
+        return Err(format!("快捷键“{cleaned}”注册失败，可能已被其他应用占用"));
+    }
+    if let Some(previous) = current.take() {
+        if let Ok(old_shortcut) = previous.parse::<Shortcut>() {
+            let _ = manager.unregister(old_shortcut);
+        }
+    }
+    *current = Some(cleaned.clone());
+    Ok(cleaned)
+}
+
+#[tauri::command]
+fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn show_window(app: AppHandle) {
+    show_main_window(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn open_config_dir(state: State<'_, AppState>) -> Result<(), String> {
+    open_in_file_manager(&state.config_dir)
+}
+
+fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut cmd = Command::new("open");
+        cmd.arg(path);
+        cmd
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut cmd = Command::new("explorer");
+        cmd.arg(path);
+        cmd
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut cmd = Command::new("xdg-open");
+        cmd.arg(path);
+        cmd
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
+    {
+        let _ = path;
+        return Err("当前平台不支持打开目录".to_string());
+    }
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("无法打开目录：{err}"))
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn toggle_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let visible = window.is_visible().unwrap_or(false);
+        let focused = window.is_focused().unwrap_or(false);
+        if visible && focused {
+            let _ = window.hide();
+        } else {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+fn register_startup_hotkey(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let preferred = state::saved_hotkey(&state.config_dir)
+        .filter(|candidate| candidate.parse::<Shortcut>().is_ok())
+        .unwrap_or_else(|| DEFAULT_HOTKEY.to_string());
+    let mut candidates = vec![preferred.clone()];
+    if preferred != DEFAULT_HOTKEY {
+        candidates.push(DEFAULT_HOTKEY.to_string());
+    }
+    let manager = app.global_shortcut();
+    for candidate in candidates {
+        let Ok(shortcut) = candidate.parse::<Shortcut>() else {
+            continue;
+        };
+        if manager.register(shortcut).is_ok() {
+            if let Ok(mut current) = state.hotkey.lock() {
+                *current = Some(candidate);
+            }
+            return;
+        }
+    }
+    eprintln!("[unilaunch] 全局快捷键注册失败，可在设置中更换其他组合");
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let show_item = MenuItemBuilder::with_id("tray:show", "打开 UniLaunch")
+        .accelerator("CmdOrCtrl+Shift+Space")
+        .build(app)?;
+    let rescan_item = MenuItemBuilder::with_id("tray:rescan", "重新扫描应用").build(app)?;
+    let quit_item = MenuItemBuilder::with_id("tray:quit", "退出 UniLaunch")
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
+    let menu = MenuBuilder::new(app)
+        .item(&show_item)
+        .item(&rescan_item)
+        .separator()
+        .item(&quit_item)
+        .build()?;
+
+    let mut builder = TrayIconBuilder::with_id("unilaunch-tray")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .tooltip("UniLaunch — 跨平台启动台")
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray:show" => show_main_window(app),
+            "tray:rescan" => {
+                show_main_window(app);
+                let _ = app.emit("unilaunch://rescan", ());
+            }
+            "tray:quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn install_app_menu(app: &AppHandle) -> tauri::Result<()> {
+    let app_menu = SubmenuBuilder::new(app, "UniLaunch")
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let menu = MenuBuilder::new(app).item(&app_menu).build()?;
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // 再次启动可执行文件时，把已有实例唤到前台，而不是开第二个托盘图标。
+            show_main_window(app);
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        toggle_main_window(app);
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            list_apps,
+            launch_app,
+            reveal_app,
+            load_state,
+            save_state,
+            runtime_info,
+            set_global_hotkey,
+            hide_window,
+            show_window,
+            quit_app,
+            open_config_dir
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let cache_dir = app
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| config_dir.join("cache"));
+            let _ = std::fs::create_dir_all(&config_dir);
+            let _ = std::fs::create_dir_all(&cache_dir);
+
+            app.manage(AppState {
+                catalog: Arc::new(Mutex::new(None)),
+                config_dir,
+                cache_dir,
+                hotkey: Arc::new(Mutex::new(None)),
+            });
+
+            register_startup_hotkey(&handle);
+            setup_tray(app)?;
+            #[cfg(target_os = "macos")]
+            install_app_menu(&handle)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running UniLaunch");
+}

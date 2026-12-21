@@ -1,0 +1,146 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { DEMO_APPS } from './demo';
+import type { PersistedState, RuntimeInfo, ScanResult } from './types';
+
+const PREVIEW_STATE_KEY = 'unilaunch.preview.state.v1';
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === 'string') {
+    return error;
+  }
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string') {
+      return message;
+    }
+  }
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+export async function listApps(force = false): Promise<ScanResult> {
+  if (isTauriRuntime()) {
+    return invoke<ScanResult>('list_apps', { force });
+  }
+  await delay(force ? 520 : 360);
+  return { apps: DEMO_APPS, scannedAt: Date.now(), platform: 'web' };
+}
+
+export async function launchApp(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('launch_app', { id });
+    return;
+  }
+  await delay(90);
+  void id;
+}
+
+export async function revealApp(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('reveal_app', { id });
+    return;
+  }
+  throw new Error('浏览器演示模式不支持打开系统文件管理器');
+}
+
+export async function loadPersistedState(): Promise<unknown> {
+  if (isTauriRuntime()) {
+    return invoke<unknown>('load_state');
+  }
+  try {
+    const raw = window.localStorage.getItem(PREVIEW_STATE_KEY);
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function savePersistedState(state: PersistedState): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('save_state', { value: state });
+    return;
+  }
+  window.localStorage.setItem(PREVIEW_STATE_KEY, JSON.stringify(state));
+}
+
+export async function getRuntimeInfo(): Promise<RuntimeInfo> {
+  if (isTauriRuntime()) {
+    return invoke<RuntimeInfo>('runtime_info');
+  }
+  return {
+    version: '0.1.0',
+    platform: 'web',
+    arch: 'web',
+    configDir: '浏览器 localStorage（演示）',
+    cacheDir: '—',
+    hotkey: 'Alt+Space',
+    defaultHotkey: 'Alt+Space',
+  };
+}
+
+export async function setGlobalHotkey(accelerator: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('set_global_hotkey', { accelerator });
+  }
+  return accelerator;
+}
+
+export async function hideWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('hide_window');
+  }
+}
+
+export async function quitApp(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('quit_app');
+  }
+}
+
+export async function openConfigDir(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('open_config_dir');
+    return;
+  }
+  throw new Error('浏览器演示模式不支持打开本地目录');
+}
+
+/** 托盘菜单「重新扫描应用」触发；返回取消监听函数。 */
+export function onRescanRequested(handler: () => void): () => void {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen('unilaunch://rescan', () => {
+    handler();
+  }).then((off) => {
+    if (disposed) {
+      off();
+    } else {
+      unlisten = off;
+    }
+  });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
+}

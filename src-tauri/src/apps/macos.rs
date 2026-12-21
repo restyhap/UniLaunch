@@ -1,0 +1,367 @@
+use super::category::from_apple;
+use super::model::{icon_dir, make_id, now_millis, AppEntry, Catalog};
+use base64::Engine;
+use plist::Value;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::SystemTime;
+
+pub struct LaunchTarget {
+    pub path: PathBuf,
+}
+
+const ICON_PX: &str = "192";
+const MAX_ICON_BYTES: u64 = 1_000_000;
+
+/// 通过 JXA 调 NSWorkspace 取现代 App（只有 Assets.car、没有独立 .icns）的系统图标。
+/// 走系统自带的 osascript，不依赖 Xcode 或额外二进制。
+const ICONFORGE_JS: &str = r#"ObjC.import('AppKit');
+ObjC.import('Foundation');
+function run(argv) {
+  var outDir = argv[0];
+  var workspace = $.NSWorkspace.sharedWorkspace;
+  var ok = [];
+  for (var i = 1; i + 1 < argv.length; i += 2) {
+    var sourcePath = argv[i];
+    var rawName = argv[i + 1];
+    try {
+      var image = workspace.iconForFile(sourcePath);
+      image.setSize($.NSMakeSize(192, 192));
+      var tiff = image.TIFFRepresentation;
+      var rep = $.NSBitmapImageRep.imageRepWithData(tiff);
+      var data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $.NSDictionary.dictionary);
+      if (data.writeToFileAtomically(outDir + '/' + rawName, true)) { ok.push(rawName); }
+    } catch (error) {}
+  }
+  return ok.join('\n');
+}"#;
+
+enum IconSource {
+    Icns(PathBuf),
+    Workspace,
+}
+
+struct PendingApp {
+    entry: AppEntry,
+    icon_source: IconSource,
+    stamp: SystemTime,
+}
+
+pub fn scan(cache_root: &Path) -> Result<Catalog, String> {
+    let dir = icon_dir(cache_root);
+    fs::create_dir_all(&dir)
+        .map_err(|err| format!("无法创建图标缓存目录 {}：{err}", dir.display()))?;
+
+    let mut bundles = Vec::new();
+    for root in candidate_roots() {
+        collect_bundles(&root, 2, &mut bundles);
+    }
+    bundles.sort();
+    bundles.dedup();
+
+    let mut pending = Vec::new();
+    let mut registry = HashMap::new();
+    for bundle in bundles {
+        if let Some(app) = read_bundle(&bundle) {
+            registry.insert(app.entry.id.clone(), LaunchTarget { path: bundle });
+            pending.push(app);
+        }
+    }
+
+    generate_icons(&dir, &pending);
+
+    let mut apps = Vec::with_capacity(pending.len());
+    for mut app in pending {
+        let icon_path = dir.join(format!("{}.png", app.entry.id));
+        app.entry.icon = read_png_data_url(&icon_path);
+        apps.push(app.entry);
+    }
+
+    Ok(Catalog {
+        apps,
+        scanned_at: now_millis(),
+        registry,
+    })
+}
+
+pub fn launch(target: &LaunchTarget) -> Result<(), String> {
+    let output = Command::new("open")
+        .arg(&target.path)
+        .output()
+        .map_err(|err| format!("无法调用系统 open：{err}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if stderr.is_empty() {
+            Err("系统未能打开该应用".to_string())
+        } else {
+            Err(format!("系统未能打开该应用：{stderr}"))
+        }
+    }
+}
+
+pub fn reveal(target: &LaunchTarget) -> Result<(), String> {
+    let status = Command::new("open")
+        .arg("-R")
+        .arg(&target.path)
+        .status()
+        .map_err(|err| format!("无法在访达中显示：{err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法在访达中显示该应用".to_string())
+    }
+}
+
+fn candidate_roots() -> Vec<PathBuf> {
+    let mut roots = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        roots.push(home.join("Applications"));
+    }
+    roots
+}
+
+/// 广度上最多下探 `depth` 层子目录（例如 Utilities/ 或厂商文件夹），不进入 `.app` 内部。
+fn collect_bundles(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for item in entries.flatten() {
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(file_type) = item.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let path = item.path();
+        if name.to_ascii_lowercase().ends_with(".app") {
+            out.push(fs::canonicalize(&path).unwrap_or(path));
+        } else if depth > 0 {
+            collect_bundles(&path, depth - 1, out);
+        }
+    }
+}
+
+fn read_bundle(bundle: &Path) -> Option<PendingApp> {
+    let info_path = bundle.join("Contents/Info.plist");
+    let info = Value::from_file(&info_path).ok()?;
+    let dict = info.as_dictionary()?;
+
+    let bundle_id = dict
+        .get("CFBundleIdentifier")
+        .and_then(|value| value.as_string())
+        .map(str::to_string);
+
+    let stem = bundle
+        .file_stem()
+        .map(|name| name.to_string_lossy().trim_end_matches(".app").to_string())?;
+
+    let name = ["CFBundleDisplayName", "CFBundleName"]
+        .iter()
+        .find_map(|key| {
+            dict.get(*key)
+                .and_then(|value| value.as_string())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or(stem);
+
+    let resources = bundle.join("Contents/Resources");
+    let icon_source = resolve_icon_source(dict, &resources, &name);
+
+    let path_string = bundle.to_string_lossy().to_string();
+    let is_utilities = path_string.starts_with("/System/Applications")
+        && bundle
+            .components()
+            .any(|part| part.as_os_str() == "Utilities");
+    let category = from_apple(
+        dict.get("LSApplicationCategoryType")
+            .and_then(|value| value.as_string()),
+        is_utilities,
+    );
+    let is_system = path_string.starts_with("/System/Applications")
+        || bundle_id
+            .as_deref()
+            .map(|id| id.starts_with("com.apple."))
+            .unwrap_or(false);
+
+    let id = make_id(&format!("macos:{path_string}"));
+    let stamp = fs::metadata(&info_path)
+        .and_then(|meta| meta.modified())
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+
+    Some(PendingApp {
+        entry: AppEntry {
+            id,
+            name,
+            path: path_string,
+            bundle_id,
+            icon: None,
+            category,
+            is_system,
+            source: "macos".to_string(),
+        },
+        icon_source,
+        stamp,
+    })
+}
+
+fn resolve_icon_source(dict: &plist::Dictionary, resources: &Path, app_name: &str) -> IconSource {
+    for key in ["CFBundleIconFile", "CFBundleIconName"] {
+        let Some(raw) = dict.get(key).and_then(|value| value.as_string()) else {
+            continue;
+        };
+        let raw = raw.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let mut names = vec![raw.to_string()];
+        if !raw.to_ascii_lowercase().ends_with(".icns") {
+            names.push(format!("{raw}.icns"));
+        }
+        for name in names {
+            if !name.contains('/') && !name.contains('\\') {
+                let candidate = resources.join(&name);
+                if candidate.is_file() {
+                    return IconSource::Icns(candidate);
+                }
+            }
+        }
+    }
+    let named = resources.join(format!("{app_name}.icns"));
+    if !app_name.trim().is_empty() && named.is_file() {
+        return IconSource::Icns(named);
+    }
+    IconSource::Workspace
+}
+
+fn cache_is_fresh(dest: &Path, stamp: SystemTime) -> bool {
+    fs::metadata(dest)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+        .map(|cached| cached >= stamp)
+        .unwrap_or(false)
+}
+
+fn generate_icons(dir: &Path, apps: &[PendingApp]) {
+    let mut icns_jobs = Vec::new();
+    let mut workspace_jobs = Vec::new();
+    for app in apps {
+        let dest = dir.join(format!("{}.png", app.entry.id));
+        if cache_is_fresh(&dest, app.stamp) {
+            continue;
+        }
+        let _ = fs::remove_file(&dest);
+        match &app.icon_source {
+            IconSource::Icns(src) => icns_jobs.push((src.clone(), dest)),
+            IconSource::Workspace => workspace_jobs.push((PathBuf::from(&app.entry.path), dest)),
+        }
+    }
+    run_sips_parallel(icns_jobs);
+    generate_workspace_icons(dir, workspace_jobs);
+}
+
+fn run_sips_parallel(jobs: Vec<(PathBuf, PathBuf)>) {
+    if jobs.is_empty() {
+        return;
+    }
+    let queue = &jobs;
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .clamp(1, 6)
+        .min(queue.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let queue = queue;
+            let next = &next;
+            scope.spawn(move || loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= queue.len() {
+                    break;
+                }
+                let (source, dest) = &queue[index];
+                if !run_sips(source, dest) {
+                    let _ = fs::remove_file(dest);
+                }
+            });
+        }
+    });
+}
+
+fn run_sips(source: &Path, dest: &Path) -> bool {
+    Command::new("sips")
+        .args(["-s", "format", "png", "-Z", ICON_PX])
+        .arg(source)
+        .arg("--out")
+        .arg(dest)
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn generate_workspace_icons(dir: &Path, jobs: Vec<(PathBuf, PathBuf)>) {
+    if jobs.is_empty() {
+        return;
+    }
+    let raw_dir = dir.join("_raw");
+    let _ = fs::remove_dir_all(&raw_dir);
+    if fs::create_dir_all(&raw_dir).is_err() {
+        return;
+    }
+    let script_path = dir.join("_iconforge.js");
+    if fs::write(&script_path, ICONFORGE_JS).is_err() {
+        return;
+    }
+
+    let mut args: Vec<OsString> = vec![
+        "-l".into(),
+        "JavaScript".into(),
+        script_path.clone().into_os_string(),
+        raw_dir.clone().into_os_string(),
+    ];
+    let mut raw_to_dest = Vec::new();
+    for (source, dest) in &jobs {
+        let Some(file_name) = dest.file_name() else {
+            continue;
+        };
+        args.push(source.clone().into_os_string());
+        args.push(file_name.to_os_string());
+        raw_to_dest.push((raw_dir.join(file_name), dest.clone()));
+    }
+
+    let _ = Command::new("osascript").args(&args).output();
+
+    let shrink_jobs: Vec<(PathBuf, PathBuf)> = raw_to_dest
+        .into_iter()
+        .filter(|(raw, _)| raw.is_file())
+        .collect();
+    run_sips_parallel(shrink_jobs);
+    let _ = fs::remove_dir_all(&raw_dir);
+    let _ = fs::remove_file(&script_path);
+}
+
+fn read_png_data_url(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() == 0 || meta.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:image/png;base64,{encoded}"))
+}

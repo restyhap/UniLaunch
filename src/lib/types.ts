@@ -1,0 +1,88 @@
+export type Category =
+  | 'productivity'
+  | 'developer'
+  | 'utilities'
+  | 'games'
+  | 'media'
+  | 'social'
+  | 'other';
+
+export interface AppEntry {
+  id: string;
+  name: string;
+  path: string;
+  bundleId: string | null;
+  icon: string | null;
+  category: Category;
+  isSystem: boolean;
+  source: string;
+}
+
+export interface ScanResult {
+  apps: AppEntry[];
+  scannedAt: number;
+  platform: string;
+}
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'graphite';
+export type IconSize = 'sm' | 'md' | 'lg';
+export type SortMode = 'default' | 'name' | 'recent' | 'custom';
+export type GroupingMode = 'classic' | 'category' | 'flat';
+
+export interface UsageStat {
+  count: number;
+  lastUsedAt: number;
+}
+
+export interface Settings {
+  theme: ThemeMode;
+  wallpaper: WallpaperId;
+  /** 背景磨砂模糊半径（px），0–36。 */
+  backgroundBlur: number;
+  iconSize: IconSize;
+  showLabels: boolean;
+  /** 每行应用数；'auto' 由窗口宽度决定。 */
+  columns: number | 'auto';
+  grouping: GroupingMode;
+  sortBy: SortMode;
+  globalHotkey: string;
+  hideOnLaunch: boolean;
+  /** 整理模式拖出的直接应用顺序。 */
+  customOrder: string[];
+  /** 用户在 UniLaunch 中隐藏的应用 id。 */
+  hidden: string[];
+  /** appId → 自定义显示名（仅本应用内生效）。 */
+  renamed: Record<string, string>;
+  /** appId → 使用次数与最近使用时间。 */
+  usage: Record<string, UsageStat>;
+}
+
+export interface PersistedState {
+  version: 1;
+  settings: Settings;
+}
+
+export interface RuntimeInfo {
+  version: string;
+  platform: string;
+  arch: string;
+  configDir: string;
+  cacheDir: string;
+  hotkey: string | null;
+  defaultHotkey: string;
+}
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export type ToastTone = 'info' | 'success' | 'error';
+
+export interface ToastMessage {
+  id: number;
+  tone: ToastTone;
+  message: string;
+  action?: ToastAction;
+}

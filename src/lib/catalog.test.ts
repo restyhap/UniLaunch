@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import type { AppEntry, Category, Settings } from './types';
+import { DEFAULT_SETTINGS } from './defaults';
+import { displayName, normalizeSearchText, buildCatalogView, searchCatalog } from './catalog';
+
+function makeApp(
+  id: string,
+  name: string,
+  category: Category,
+  options: { system?: boolean; icon?: string | null } = {},
+): AppEntry {
+  return {
+    id,
+    name,
+    path: `/Applications/${name}.app`,
+    bundleId: `com.test.${id}`,
+    icon: options.icon ?? null,
+    category,
+    isSystem: Boolean(options.system),
+    source: 'test',
+  };
+}
+
+function withSettings(patch: Partial<Settings>): Settings {
+  return { ...DEFAULT_SETTINGS, ...patch };
+}
+
+const APPS: AppEntry[] = [
+  makeApp('safari', 'Safari', 'other', { system: true }),
+  makeApp('mail', 'Mail', 'social', { system: true }),
+  makeApp('terminal', 'Terminal', 'utilities', { system: true }),
+  makeApp('disk', 'Disk Utility', 'utilities', { system: true }),
+  makeApp('vscode', 'Visual Studio Code', 'developer'),
+  makeApp('xcode', 'Xcode', 'developer'),
+  makeApp('figma', 'Figma', 'media'),
+  makeApp('spotify', 'Spotify', 'media'),
+  makeApp('notion', 'Notion', 'productivity'),
+  makeApp('linear', 'Linear', 'productivity'),
+  makeApp('raycast', 'Raycast', 'utilities'),
+  makeApp('slack', 'Slack', 'social'),
+  makeApp('éclair', 'Éclair', 'media'),
+  makeApp('solo', 'Solo', 'games'),
+];
+
+describe('displayName', () => {
+  it('prefers a trimmed custom rename and falls back to the bundle name', () => {
+    const settings = withSettings({ renamed: { vscode: '  代码编辑器  ' } });
+    const vscode = APPS.find((app) => app.id === 'vscode');
+    ensure(vscode);
+    expect(displayName(vscode, settings)).toBe('代码编辑器');
+    expect(displayName(vscode, DEFAULT_SETTINGS)).toBe('Visual Studio Code');
+  });
+});
+
+describe('buildCatalogView · classic grouping', () => {
+  it('folds only system utilities into a trailing folder', () => {
+    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    const folders = view.items.filter((item) => item.kind === 'folder');
+    const apps = view.items.filter((item) => item.kind === 'app');
+
+    expect(folders).toHaveLength(1);
+    expect(folders[0]?.id).toBe('folder:utilities');
+    expect(folders[0]?.name).toBe('实用工具');
+    expect(folders[0]?.kind === 'folder' ? folders[0].apps.map((app) => app.id) : []).toEqual([
+      'disk',
+      'terminal',
+    ]);
+    // 文件夹固定在末尾。
+    expect(view.items[view.items.length - 1]?.kind).toBe('folder');
+    // 第三方工具类应用不被折叠。
+    expect(apps.some((item) => item.id === 'raycast')).toBe(true);
+    expect(view.appCount).toBe(APPS.length);
+    expect(view.folderLabelByApp).toMatchObject({ terminal: '实用工具', disk: '实用工具' });
+    expect(view.folderLabelByApp.raycast).toBeUndefined();
+  });
+
+  it('sorts system apps before user apps under the default sort', () => {
+    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    const ids = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    const firstNonSystem = ids.findIndex((id) => id === 'figma' || id === 'notion' || id === 'vscode');
+    const systemIds = new Set(['safari', 'mail']);
+    const lastSystem = Math.max(...ids.map((id, index) => (systemIds.has(id) ? index : -1)));
+    expect(lastSystem).toBeLessThan(firstNonSystem);
+  });
+});
+
+describe('buildCatalogView · category / flat grouping', () => {
+  it('groups categories with at least two apps and keeps singletons direct', () => {
+    const view = buildCatalogView(APPS, withSettings({ grouping: 'category' }));
+    const folderIds = view.folders.map((folder) => folder.id);
+    expect(folderIds).toEqual([
+      'folder:developer',
+      'folder:media',
+      'folder:productivity',
+      'folder:social',
+      'folder:utilities',
+    ]);
+    // games 只有 1 个 → 直接展示；social 只有 Mail(系统) + Slack → 文件夹。
+    const directIds = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    expect(directIds).toContain('solo');
+    expect(directIds).toContain('safari');
+    expect(directIds).not.toContain('slack');
+    const media = view.folders.find((folder) => folder.id === 'folder:media');
+    expect(media?.apps.map((app) => app.id)).toEqual(['éclair', 'figma', 'spotify']);
+  });
+
+  it('never folds anything in flat grouping', () => {
+    const view = buildCatalogView(APPS, withSettings({ grouping: 'flat' }));
+    expect(view.folders).toHaveLength(0);
+    expect(view.items.every((item) => item.kind === 'app')).toBe(true);
+    expect(view.items).toHaveLength(APPS.length);
+  });
+});
+
+describe('visibility and rename', () => {
+  it('removes hidden apps from pages, folders and counts', () => {
+    const view = buildCatalogView(
+      APPS,
+      withSettings({ hidden: ['raycast', 'terminal', 'nope'] }),
+    );
+    const directIds = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    expect(directIds).not.toContain('raycast');
+    expect(view.folders[0]?.apps.map((app) => app.id)).toEqual(['disk']);
+    expect(view.appCount).toBe(APPS.length - 2);
+  });
+
+  it('uses renamed titles for ordering and search', () => {
+    const settings = withSettings({ sortBy: 'name', renamed: { notion: 'AAA Notes' } });
+    const view = buildCatalogView(APPS, settings);
+    const first = view.items.find((item) => item.kind === 'app');
+    expect(first?.kind === 'app' ? first.id : null).toBe('notion');
+    expect(first?.kind === 'app' ? first.displayName : null).toBe('AAA Notes');
+  });
+});
+
+describe('sort modes', () => {
+  it('sorts alphabetically by display name', () => {
+    const view = buildCatalogView(APPS, withSettings({ sortBy: 'name', grouping: 'flat' }));
+    const names = view.items.map((item) => (item.kind === 'app' ? item.displayName : item.name));
+    const sorted = [...names].sort((a, b) =>
+      new Intl.Collator(['zh-Hans-CN', 'en'], { numeric: true, sensitivity: 'base' }).compare(a, b),
+    );
+    expect(names).toEqual(sorted);
+  });
+
+  it('sorts recently used apps first and leaves unused apps alphabetical', () => {
+    const settings = withSettings({
+      sortBy: 'recent',
+      grouping: 'flat',
+      usage: {
+        spotify: { count: 2, lastUsedAt: 5000 },
+        notion: { count: 9, lastUsedAt: 9000 },
+        linear: { count: 1, lastUsedAt: 1000 },
+      },
+    });
+    const view = buildCatalogView(APPS, settings);
+    const ids = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    expect(ids.slice(0, 3)).toEqual(['notion', 'spotify', 'linear']);
+    // 未使用过的应用排在后面且保持名称顺序。
+    expect(ids[3]).toBe('disk');
+  });
+
+  it('applies custom order only to listed ids and appends unknown ones', () => {
+    const settings = withSettings({
+      sortBy: 'custom',
+      grouping: 'flat',
+      customOrder: ['figma', 'safari', 'ghost'],
+    });
+    const view = buildCatalogView(APPS, settings);
+    const ids = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    expect(ids.slice(0, 2)).toEqual(['figma', 'safari']);
+    expect(ids).toHaveLength(APPS.length);
+    expect(ids).not.toContain('ghost');
+  });
+});
+
+describe('searchCatalog', () => {
+  it('finds apps inside folders and attaches the folder badge', () => {
+    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    const hits = searchCatalog(view, DEFAULT_SETTINGS, 'term');
+    expect(hits.map((hit) => hit.item.id)).toEqual(['terminal']);
+    expect(hits[0]?.folderLabel).toBe('实用工具');
+  });
+
+  it('ranks prefix before word-start before substring', () => {
+    const apps = [
+      makeApp('sub', 'Superstudio', 'developer'),
+      makeApp('word', 'Visual Studio Code', 'developer'),
+      makeApp('prefix', 'Studio One', 'media'),
+    ];
+    const view = buildCatalogView(apps, DEFAULT_SETTINGS);
+    const hits = searchCatalog(view, DEFAULT_SETTINGS, 'studio');
+    expect(hits.map((hit) => hit.item.id)).toEqual(['prefix', 'word', 'sub']);
+    expect(hits.map((hit) => hit.score)).toEqual([0, 1, 2]);
+  });
+
+  it('breaks equal score ties by usage count, then name', () => {
+    const apps = [makeApp('a', 'Notes Alpha', 'productivity'), makeApp('b', 'Notes Beta', 'productivity')];
+    const view = buildCatalogView(apps, DEFAULT_SETTINGS);
+    const usage = withSettings({ usage: { b: { count: 4, lastUsedAt: 10 } } });
+    expect(searchCatalog(view, usage, 'notes').map((hit) => hit.item.id)).toEqual(['b', 'a']);
+  });
+
+  it('matches diacritics-insensitively, uses renamed titles, and skips hidden apps', () => {
+    const settings = withSettings({
+      renamed: { vscode: '代码编辑器' },
+      hidden: ['éclair'],
+    });
+    const view = buildCatalogView(APPS, settings);
+    expect(searchCatalog(view, settings, 'eclair')).toHaveLength(0);
+    expect(searchCatalog(view, settings, '代码').map((hit) => hit.item.id)).toEqual(['vscode']);
+    expect(searchCatalog(view, settings, '   ')).toEqual([]);
+    expect(normalizeSearchText('  ÉCLAIR  ')).toBe('eclair');
+  });
+
+  it('returns nothing when no visible app matches', () => {
+    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    expect(searchCatalog(view, DEFAULT_SETTINGS, 'zzz-not-found')).toEqual([]);
+  });
+});
+
+function ensure(app: AppEntry | undefined): asserts app is AppEntry {
+  if (!app) {
+    throw new Error('fixture app missing');
+  }
+}

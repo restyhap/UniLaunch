@@ -1,0 +1,55 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="160" y1="120" x2="880" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3CC8FF"/>
+      <stop offset="0.46" stop-color="#4C6FFF"/>
+      <stop offset="1" stop-color="#8B3DFF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(310 250) rotate(48) scale(620 560)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(770 800) rotate(-135) scale(470 430)">
+      <stop offset="0" stop-color="#FF7AD9" stop-opacity="0.72"/>
+      <stop offset="1" stop-color="#FF7AD9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6EDFF"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE082"/>
+      <stop offset="1" stop-color="#FF7A59"/>
+    </linearGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+    <filter id="tileShadow" x="-40%" y="-40%" width="180%" height="200%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#07113A" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg)"/>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#glow)"/>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#warm)"/>
+  <rect x="68" y="68" width="888" height="888" rx="212" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="8"/>
+
+  <!-- glass board -->
+  <rect x="180" y="196" width="664" height="648" rx="140" fill="#FFFFFF" fill-opacity="0.13"/>
+  <rect x="180" y="196" width="664" height="648" rx="140" stroke="#FFFFFF" stroke-opacity="0.36" stroke-width="8"/>
+  <path d="M276 260C330 224 470 220 560 224" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- app tiles -->
+  <rect x="496" y="360" width="228" height="228" rx="62" fill="#07113A" fill-opacity="0.32" filter="url(#soft)"/>
+  <g filter="url(#tileShadow)">
+    <rect x="280" y="480" width="184" height="184" rx="52" fill="url(#tile)" fill-opacity="0.86"/>
+    <rect x="512" y="480" width="184" height="184" rx="52" fill="url(#tile)" fill-opacity="0.62"/>
+    <rect x="280" y="276" width="184" height="184" rx="52" fill="url(#tile)"/>
+    <g transform="rotate(10 592 326)">
+      <rect x="494" y="228" width="208" height="208" rx="58" fill="url(#spark)"/>
+      <rect x="494" y="228" width="208" height="208" rx="58" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="6"/>
+      <path d="M598 392V268M552 314L598 264L644 314" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

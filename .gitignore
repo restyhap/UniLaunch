@@ -1,0 +1,25 @@
+# 依赖与构建产物
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# 环境与日志
+.env
+.env.*
+*.log
+npm-debug.log*
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.vscode/
+.idea/
+
+# J-Space 本地状态（任务过程账本，不入库）
+.jspace/
+
+# 本地截图与预览产物
+.openchamber/
