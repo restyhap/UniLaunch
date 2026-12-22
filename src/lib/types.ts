@@ -86,6 +86,10 @@ export interface GestureStatus {
   devices: number;
   framesSeen: number;
   lastError: string | null;
+  /** 仍会抢占四指捏合的系统默认手势（例如系统「App」「显示桌面」）。 */
+  systemConflicts: string[];
+  /** 是否已通过 UniLaunch 接管并关闭了冲突的系统手势（可恢复）。 */
+  takeoverActive: boolean;
 }
 
 export interface ToastAction {

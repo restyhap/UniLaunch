@@ -8,9 +8,11 @@
 //! - 向上层返回 `GestureStatus`。
 
 use super::pinch::{GestureDirection, PinchDetector, TouchPoint};
+use super::system_gestures;
 use super::GestureStatus;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread;
@@ -51,6 +53,7 @@ struct RuntimeState {
     detectors: HashMap<u64, PinchDetector>,
     frames_seen: u64,
     last_error: Option<String>,
+    config_dir: Option<PathBuf>,
 }
 
 static RUNTIME: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
@@ -76,6 +79,7 @@ fn runtime() -> &'static Mutex<RuntimeState> {
             detectors: HashMap::new(),
             frames_seen: 0,
             last_error: None,
+            config_dir: None,
         })
     })
 }
@@ -230,17 +234,23 @@ fn health_loop() {
     }
 }
 
-pub fn initialize(app: AppHandle, enabled: bool) {
+pub fn initialize(app: AppHandle, enabled: bool, config_dir: PathBuf) {
     {
         let mut state = lock_runtime();
         state.app = Some(app);
         state.enabled = enabled;
+        state.config_dir = Some(config_dir.clone());
+    }
+    // 如果上次在关闭手势的状态下退出（或配置被手动修改），把系统默认手势恢复回来。
+    if !enabled && system_gestures::takeover_active(&config_dir) {
+        if let Err(err) = system_gestures::restore(&config_dir) {
+            eprintln!("[unilaunch] 恢复系统默认手势失败：{err}");
+        }
     }
     {
         let _control = lock_control();
         if enabled {
-            // 不在这里主动弹系统授权框：权限是否已授予由状态返回，前端给出引导。
-            // 监听器先启动；macOS 若因 TCC 拦截帧，授权后即可恢复数据。
+            // 监听器先启动；权限是否已授予由状态返回，前端会请求系统授权并给出引导。
             let _ = start_listener();
         }
     }
@@ -252,17 +262,25 @@ pub fn initialize(app: AppHandle, enabled: bool) {
 }
 
 pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<GestureStatus, String> {
-    {
+    let config_dir = {
         let mut state = lock_runtime();
         state.app = Some(app.clone());
         state.enabled = enabled;
-    }
+        state.config_dir.clone()
+    };
     {
         let _control = lock_control();
         // 总是先停再启：用户点「重新检测」时也走这里，以便授权后重新注册设备。
         stop_listener();
         if enabled {
             let _ = start_listener();
+        } else if let Some(dir) = config_dir.as_deref() {
+            // 关闭 UniLaunch 手势时，把系统默认四指手势还给系统。
+            if system_gestures::takeover_active(dir) {
+                if let Err(err) = system_gestures::restore(dir) {
+                    eprintln!("[unilaunch] 恢复系统默认手势失败：{err}");
+                }
+            }
         }
     }
     Ok(status())
@@ -278,13 +296,14 @@ pub fn status() -> GestureStatus {
     } else {
         "denied"
     };
-    let (enabled, started, frames_seen, last_error) = {
+    let (enabled, started, frames_seen, last_error, config_dir) = {
         let state = lock_runtime();
         (
             state.enabled,
             state.started,
             state.frames_seen,
             state.last_error.clone(),
+            state.config_dir.clone(),
         )
     };
     let running = started && unsafe { ul_gesture_running() } == 1;
@@ -293,6 +312,15 @@ pub fn status() -> GestureStatus {
     } else {
         0
     };
+    let system_conflicts = if available {
+        system_gestures::active_conflicts()
+    } else {
+        Vec::new()
+    };
+    let takeover_active = config_dir
+        .as_deref()
+        .map(system_gestures::takeover_active)
+        .unwrap_or(false);
     GestureStatus {
         supported: available,
         enabled,
@@ -301,6 +329,8 @@ pub fn status() -> GestureStatus {
         devices,
         frames_seen,
         last_error,
+        system_conflicts,
+        takeover_active,
     }
 }
 
@@ -325,4 +355,37 @@ pub fn open_privacy_settings() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|err| format!("无法打开系统设置：{err}"))
+}
+
+fn require_config_dir() -> Result<PathBuf, String> {
+    lock_runtime()
+        .config_dir
+        .clone()
+        .ok_or_else(|| "配置目录尚未就绪".to_string())
+}
+
+pub fn takeover_system_gestures() -> Result<GestureStatus, String> {
+    let config_dir = require_config_dir()?;
+    {
+        let _control = lock_control();
+        system_gestures::takeover(&config_dir)?;
+    }
+    Ok(status())
+}
+
+pub fn restore_system_gestures() -> Result<GestureStatus, String> {
+    let config_dir = require_config_dir()?;
+    {
+        let _control = lock_control();
+        system_gestures::restore(&config_dir)?;
+    }
+    Ok(status())
+}
+
+pub fn open_trackpad_settings() -> Result<(), String> {
+    Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.Trackpad-Settings.extension")
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("无法打开触控板设置：{err}"))
 }

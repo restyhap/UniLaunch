@@ -8,6 +8,7 @@ fn main() {
             .compile("unilaunch_gesture_bridge");
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
         println!("cargo:rustc-link-lib=framework=CoreFoundation");
+        println!("cargo:rustc-link-lib=framework=IOKit");
     }
     tauri_build::build();
 }

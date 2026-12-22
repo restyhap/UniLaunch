@@ -13,6 +13,7 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 #include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
@@ -403,4 +404,94 @@ int32_t ul_gesture_request_permission(void) {
     Boolean trusted = AXIsProcessTrustedWithOptions(options);
     CFRelease(options);
     return trusted ? 1 : 0;
+}
+
+/*
+ * 通过私有 NXOpenEventStatus / IOConnectSetCFProperties 立即更新内核事件状态驱动中的
+ * 系统手势开关（仅由用户在 UniLaunch 设置中明确点击「接管/恢复」时调用）。
+ * 参考 MIT 许可项目 Vatsal057/Glide (GlideMultitouchBridge.c) 的做法。
+ */
+typedef io_connect_t (*NXOpenEventStatusFn)(void);
+typedef void (*NXCloseEventStatusFn)(io_connect_t);
+
+static io_connect_t g_evs_handle = 0;
+static pthread_mutex_t g_evs_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void *resolve_nx_symbol(const char *name) {
+    void *symbol = dlsym(RTLD_DEFAULT, name);
+    if (symbol != NULL) {
+        return symbol;
+    }
+    static void *core_graphics = NULL;
+    if (core_graphics == NULL) {
+        core_graphics = dlopen(
+            "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+            RTLD_LAZY | RTLD_LOCAL);
+    }
+    return core_graphics != NULL ? dlsym(core_graphics, name) : NULL;
+}
+
+static io_connect_t get_event_status_handle(void) {
+    pthread_mutex_lock(&g_evs_lock);
+    if (g_evs_handle == 0) {
+        NXOpenEventStatusFn open_fn = (NXOpenEventStatusFn)resolve_nx_symbol("NXOpenEventStatus");
+        if (open_fn != NULL) {
+            g_evs_handle = open_fn();
+        }
+    }
+    io_connect_t handle = g_evs_handle;
+    pthread_mutex_unlock(&g_evs_lock);
+    return handle;
+}
+
+int32_t ul_gesture_set_system_property(const char *key, int32_t value) {
+    if (key == NULL) {
+        return 0;
+    }
+    CFStringRef cf_key =
+        CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
+    if (cf_key == NULL) {
+        return 0;
+    }
+    CFNumberRef cf_value = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &value);
+    if (cf_value == NULL) {
+        CFRelease(cf_key);
+        return 0;
+    }
+    CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
+        kCFAllocatorDefault,
+        1,
+        &kCFTypeDictionaryKeyCallBacks,
+        &kCFTypeDictionaryValueCallBacks);
+    if (dict == NULL) {
+        CFRelease(cf_value);
+        CFRelease(cf_key);
+        return 0;
+    }
+    CFDictionarySetValue(dict, cf_key, cf_value);
+
+    bool ok = false;
+    io_connect_t handle = get_event_status_handle();
+    kern_return_t kr = handle != 0 ? IOConnectSetCFProperties(handle, dict) : KERN_FAILURE;
+    if (handle != 0 && kr != KERN_SUCCESS) {
+        // 连接可能已失效：关闭重建后重试一次。
+        pthread_mutex_lock(&g_evs_lock);
+        NXCloseEventStatusFn close_fn = (NXCloseEventStatusFn)resolve_nx_symbol("NXCloseEventStatus");
+        if (close_fn != NULL && g_evs_handle != 0) {
+            close_fn(g_evs_handle);
+        }
+        NXOpenEventStatusFn open_fn = (NXOpenEventStatusFn)resolve_nx_symbol("NXOpenEventStatus");
+        g_evs_handle = open_fn != NULL ? open_fn() : 0;
+        handle = g_evs_handle;
+        pthread_mutex_unlock(&g_evs_lock);
+        if (handle != 0) {
+            kr = IOConnectSetCFProperties(handle, dict);
+        }
+    }
+    ok = handle != 0 && kr == KERN_SUCCESS;
+
+    CFRelease(dict);
+    CFRelease(cf_value);
+    CFRelease(cf_key);
+    return ok ? 1 : 0;
 }

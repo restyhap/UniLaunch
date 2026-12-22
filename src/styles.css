@@ -127,6 +127,8 @@ select:focus-visible {
   --toast-info: #a9c1ff;
   --status-ok: #86efac;
   --status-warn: #fcd34d;
+  --conflict-bg: rgba(252, 211, 77, 0.1);
+  --conflict-border: rgba(252, 211, 77, 0.32);
   --segment-active-bg: rgba(255, 255, 255, 0.92);
   --segment-active-text: #101a35;
   --switch-off: rgba(255, 255, 255, 0.2);
@@ -164,6 +166,8 @@ select:focus-visible {
   --toast-info: #1f49e6;
   --status-ok: #15803d;
   --status-warn: #b45309;
+  --conflict-bg: rgba(180, 83, 9, 0.07);
+  --conflict-border: rgba(180, 83, 9, 0.28);
   --segment-active-bg: #1b2949;
   --segment-active-text: #f8faff;
   --switch-off: rgba(16, 26, 53, 0.2);
@@ -1739,6 +1743,21 @@ select:focus-visible {
   font-size: 12px;
   line-height: 1.65;
   color: var(--text-muted);
+}
+
+.gesture-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--conflict-bg);
+  border: 1px solid var(--conflict-border);
+}
+
+.gesture-takeover-row .manage-text {
+  flex: 1;
+  min-width: 0;
 }
 
 .app-stats {

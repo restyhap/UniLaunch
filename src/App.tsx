@@ -13,12 +13,15 @@ import {
   onRescanRequested,
   openConfigDir,
   openGestureSettings,
+  openTrackpadSettings,
   quitApp,
   requestGesturePermission,
+  restoreSystemGestures,
   revealApp,
   savePersistedState,
   setGestureEnabled,
   setGlobalHotkey,
+  takeoverSystemGestures,
 } from './lib/api';
 import { buildCatalogView, displayName, searchCatalog } from './lib/catalog';
 import type { ShelfItem } from './lib/catalog';
@@ -139,6 +142,7 @@ export default function App() {
   const saveErrorShownRef = useRef(false);
   const gestureEnabledRef = useRef(true);
   const gestureNoticeRef = useRef(false);
+  const gestureConflictNoticeRef = useRef(false);
   const wheelRef = useRef({ accum: 0, lastNav: 0 });
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
@@ -279,19 +283,45 @@ export default function App() {
       if (
         gestureEnabledRef.current &&
         status.supported &&
+        status.systemConflicts.length > 0 &&
+        !gestureConflictNoticeRef.current
+      ) {
+        gestureConflictNoticeRef.current = true;
+        pushToast({
+          tone: 'info',
+          message: '系统默认四指手势仍开启：「App」「显示桌面」会抢占 UniLaunch',
+          durationMs: 7500,
+          action: {
+            label: '去接管',
+            onClick: () => setSettingsOpen(true),
+          },
+        });
+      }
+      if (
+        gestureEnabledRef.current &&
+        status.supported &&
         status.permission !== 'granted' &&
         !gestureNoticeRef.current
       ) {
         gestureNoticeRef.current = true;
         pushToast({
           tone: 'info',
-          message: '四指手势尚未获得辅助功能权限',
-          durationMs: 6000,
+          message: '四指手势需要辅助功能权限：请在系统提示中打开设置并开启 UniLaunch',
+          durationMs: 7000,
           action: {
             label: '去设置',
             onClick: () => setSettingsOpen(true),
           },
         });
+        // 主动触发一次系统辅助功能授权提示，减少用户找不到入口的情况。
+        try {
+          const next = await requestGesturePermission();
+          if (!cancelled) {
+            setGestureStatus(next);
+          }
+        } catch (error) {
+          console.warn('请求辅助功能权限失败', error);
+        }
       }
     })();
     return () => {
@@ -742,6 +772,45 @@ export default function App() {
       await openGestureSettings();
     } catch (error) {
       pushToast({ tone: 'error', message: `无法打开系统设置：${formatError(error)}` });
+    }
+  }
+
+  async function handleSystemGestureTakeover(): Promise<void> {
+    try {
+      const status = await takeoverSystemGestures();
+      setGestureStatus(status);
+      if (status.systemConflicts.length === 0) {
+        pushToast({
+          tone: 'success',
+          message: '已接管四指手势：系统默认的 App / 显示桌面手势已关闭',
+          durationMs: 4500,
+        });
+      } else {
+        pushToast({
+          tone: 'error',
+          message: `仍有系统手势未关闭：${status.systemConflicts.join('、')}`,
+        });
+      }
+    } catch (error) {
+      pushToast({ tone: 'error', message: `接管四指手势失败：${formatError(error)}` });
+    }
+  }
+
+  async function handleSystemGestureRestore(): Promise<void> {
+    try {
+      const status = await restoreSystemGestures();
+      setGestureStatus(status);
+      pushToast({ tone: 'success', message: '已恢复系统默认四指手势' });
+    } catch (error) {
+      pushToast({ tone: 'error', message: `恢复系统默认手势失败：${formatError(error)}` });
+    }
+  }
+
+  async function handleOpenTrackpadSettings(): Promise<void> {
+    try {
+      await openTrackpadSettings();
+    } catch (error) {
+      pushToast({ tone: 'error', message: `无法打开触控板设置：${formatError(error)}` });
     }
   }
 
@@ -1329,6 +1398,15 @@ export default function App() {
               }}
               onGestureRefresh={() => {
                 void handleGestureRefresh();
+              }}
+              onSystemGestureTakeover={() => {
+                void handleSystemGestureTakeover();
+              }}
+              onSystemGestureRestore={() => {
+                void handleSystemGestureRestore();
+              }}
+              onOpenTrackpadSettings={() => {
+                void handleOpenTrackpadSettings();
               }}
             />
           ) : null}

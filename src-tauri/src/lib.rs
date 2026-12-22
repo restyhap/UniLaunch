@@ -190,6 +190,21 @@ fn open_gesture_settings() -> Result<(), String> {
     gesture::open_privacy_settings()
 }
 
+#[tauri::command]
+fn takeover_system_gestures() -> Result<gesture::GestureStatus, String> {
+    gesture::takeover_system_gestures()
+}
+
+#[tauri::command]
+fn restore_system_gestures() -> Result<gesture::GestureStatus, String> {
+    gesture::restore_system_gestures()
+}
+
+#[tauri::command]
+fn open_trackpad_settings() -> Result<(), String> {
+    gesture::open_trackpad_settings()
+}
+
 fn open_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = {
@@ -360,7 +375,10 @@ pub fn run() {
             gesture_status,
             set_gesture_enabled,
             request_gesture_permission,
-            open_gesture_settings
+            open_gesture_settings,
+            takeover_system_gestures,
+            restore_system_gestures,
+            open_trackpad_settings
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -375,6 +393,7 @@ pub fn run() {
             let _ = std::fs::create_dir_all(&config_dir);
             let _ = std::fs::create_dir_all(&cache_dir);
             let gesture_enabled = state::saved_gesture_enabled(&config_dir);
+            let gesture_config_dir = config_dir.clone();
 
             app.manage(AppState {
                 catalog: Arc::new(Mutex::new(None)),
@@ -384,7 +403,7 @@ pub fn run() {
             });
 
             register_startup_hotkey(&handle);
-            gesture::initialize(handle.clone(), gesture_enabled);
+            gesture::initialize(handle.clone(), gesture_enabled, gesture_config_dir);
             setup_tray(app)?;
             #[cfg(target_os = "macos")]
             install_app_menu(&handle)?;

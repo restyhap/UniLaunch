@@ -1,6 +1,6 @@
 [package]
 name = "unilaunch"
-version = "0.2.0"
+version = "0.2.1"
 description = "UniLaunch — 跨平台 Launchpad 风格启动台"
 authors = ["resty"]
 edition = "2021"

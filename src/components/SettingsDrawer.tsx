@@ -42,6 +42,9 @@ interface SettingsDrawerProps {
   onGestureRequestPermission: () => void;
   onGestureOpenSettings: () => void;
   onGestureRefresh: () => void;
+  onSystemGestureTakeover: () => void;
+  onSystemGestureRestore: () => void;
+  onOpenTrackpadSettings: () => void;
 }
 
 type RangeStyle = CSSProperties & Record<`--${string}`, string | number>;
@@ -142,6 +145,9 @@ export function SettingsDrawer({
   onGestureRequestPermission,
   onGestureOpenSettings,
   onGestureRefresh,
+  onSystemGestureTakeover,
+  onSystemGestureRestore,
+  onOpenTrackpadSettings,
 }: SettingsDrawerProps) {
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -557,6 +563,51 @@ export function SettingsDrawer({
                   </button>
                 </div>
               </div>
+              {settings.gestureEnabled && gestureStatus && gestureStatus.systemConflicts.length > 0 ? (
+                <div className="gesture-conflict" role="alert">
+                  <div className="gesture-status-line">
+                    <span className="gesture-dot is-warn" aria-hidden="true" />
+                    <span className="gesture-status-text">
+                      <span className="gesture-status-title">系统默认四指手势会抢占操作</span>
+                      <span className="gesture-status-detail">
+                        {gestureStatus.systemConflicts.join('、')}
+                        仍处于开启状态。四指捏合时系统会先执行默认动作，UniLaunch 可能无法显示。
+                      </span>
+                    </span>
+                  </div>
+                  <div className="gesture-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={onSystemGestureTakeover}
+                    >
+                      {gestureStatus.takeoverActive ? '重新接管四指手势' : '关闭系统默认并接管四指手势'}
+                    </button>
+                    <button type="button" className="btn btn-ghost" onClick={onOpenTrackpadSettings}>
+                      打开触控板设置
+                    </button>
+                    {gestureStatus.takeoverActive ? (
+                      <button type="button" className="btn btn-ghost" onClick={onSystemGestureRestore}>
+                        恢复系统默认
+                      </button>
+                    ) : null}
+                  </div>
+                  <p className="gesture-help">
+                    接管会先备份当前设置，再关闭系统的「App（四指捏拢）」和「显示桌面（四指张开）」手势，并短暂重启
+                    Dock 使其立即生效；可随时恢复。
+                  </p>
+                </div>
+              ) : null}
+              {gestureStatus?.takeoverActive && gestureStatus.systemConflicts.length === 0 ? (
+                <div className="manage-row gesture-takeover-row">
+                  <span className="manage-text">
+                    已接管四指手势：系统的「App / 显示桌面」默认手势已关闭。
+                  </span>
+                  <button type="button" className="link-button" onClick={onSystemGestureRestore}>
+                    恢复系统默认
+                  </button>
+                </div>
+              ) : null}
               <p className="gesture-help">
                 首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中打开 UniLaunch（macOS 27.3
                 及以后版本显示为「设备控制与数据访问」）。更新或重装安装包后，系统可能要求重新授权。

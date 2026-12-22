@@ -85,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.2.0',
+    version: '0.2.1',
     platform: 'web',
     arch: 'web',
     configDir: '浏览器 localStorage（演示）',
@@ -133,7 +133,31 @@ function unsupportedGestureStatus(): GestureStatus {
     devices: 0,
     framesSeen: 0,
     lastError: null,
+    systemConflicts: [],
+    takeoverActive: false,
   };
+}
+
+export async function takeoverSystemGestures(): Promise<GestureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<GestureStatus>('takeover_system_gestures');
+  }
+  return unsupportedGestureStatus();
+}
+
+export async function restoreSystemGestures(): Promise<GestureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<GestureStatus>('restore_system_gestures');
+  }
+  return unsupportedGestureStatus();
+}
+
+export async function openTrackpadSettings(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('open_trackpad_settings');
+    return;
+  }
+  throw new Error('浏览器演示模式不支持打开触控板设置');
 }
 
 export async function setGlobalHotkey(accelerator: string): Promise<string> {

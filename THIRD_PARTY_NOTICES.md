@@ -7,9 +7,12 @@ UniLaunch 的 macOS 四指手势桥接（`src-tauri/src/gesture/macos/bridge.c`�
 ## Vatsal057/Glide
 
 - 项目：https://github.com/Vatsal057/Glide
-- 参考文件：`Sources/Gestures/Components/GlideMultitouchBridge.c`、`GlideMultitouchBridge.h`
+- 参考文件：`Sources/Gestures/Components/GlideMultitouchBridge.c`、`GlideMultitouchBridge.h`、
+  `Sources/App/Internal/SystemGestureManager.swift`
 - 用途：`MTTouch` 兼容布局、`dlopen`/`dlsym` 符号解析、`MTDeviceCreateList` 与
-  `MTDeviceCreateDefault` 的设备枚举方式、`MTRegisterContactFrameCallback` 调用约定。
+  `MTDeviceCreateDefault` 的设备枚举方式、`MTRegisterContactFrameCallback` 调用约定；
+  以及通过 `NXOpenEventStatus` / `IOConnectSetCFProperties` 即时更新系统手势开关、
+  对 trackpad/Dock 偏好键做快照-接管-恢复的思路。
 
 ```text
 MIT License
