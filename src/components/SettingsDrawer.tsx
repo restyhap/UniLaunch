@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { AlertCircle, ChevronDown, FolderOpen, RefreshCw, RotateCcw, X } from 'lucide-react';
 import {
-  COLUMN_OPTIONS,
   GROUPING_OPTIONS,
   HOTKEY_PRESETS,
   ICON_SIZE_OPTIONS,
@@ -11,7 +10,14 @@ import {
   WALLPAPER_OPTIONS,
 } from '../lib/defaults';
 import { formatHotkey, modifierKeyLabel, platformLabel } from '../lib/format';
-import type { LayoutMetrics } from '../lib/layout';
+import {
+  ICON_PX,
+  MAX_COLUMNS,
+  MAX_ROWS,
+  MIN_COLUMNS,
+  MIN_ROWS,
+  type LayoutMetrics,
+} from '../lib/layout';
 import type {
   AppEntry,
   GestureStatus,
@@ -52,22 +58,6 @@ type RangeStyle = CSSProperties & Record<`--${string}`, string | number>;
 function pickOption<T extends string>(raw: string, options: readonly { value: T }[]): T | null {
   const found = options.find((option) => option.value === raw);
   return found ? found.value : null;
-}
-
-function columnOptionValue(columns: Settings['columns']): 'auto' | '5' | '6' | '7' | '8' {
-  if (columns === 'auto') {
-    return 'auto';
-  }
-  if (columns === 6) {
-    return '6';
-  }
-  if (columns === 7) {
-    return '7';
-  }
-  if (columns === 8) {
-    return '8';
-  }
-  return '5';
 }
 
 interface SegmentedProps<T extends string> {
@@ -157,6 +147,17 @@ export function SettingsDrawer({
   const grouping = GROUPING_OPTIONS.find((option) => option.value === settings.grouping);
   const isDemo = platform === 'web';
   const isMacos = platform === 'macos';
+  const currentColumns = settings.columns === 'auto' ? layout.cols : settings.columns;
+  const currentRows = settings.rows === 'auto' ? layout.rows : settings.rows;
+  const iconScaled = layout.icon < ICON_PX[settings.iconSize];
+  const stepColumns = (delta: number): void => {
+    const next = Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, currentColumns + delta));
+    onChange((previous) => ({ ...previous, columns: next }));
+  };
+  const stepRows = (delta: number): void => {
+    const next = Math.min(MAX_ROWS, Math.max(MIN_ROWS, currentRows + delta));
+    onChange((previous) => ({ ...previous, rows: next }));
+  };
 
   let gestureTone: 'ok' | 'warn' | 'bad' | 'idle' = 'idle';
   let gestureTitle = '';
@@ -164,7 +165,7 @@ export function SettingsDrawer({
   if (!settings.gestureEnabled) {
     gestureTone = 'idle';
     gestureTitle = '已关闭';
-    gestureDetail = '开启后可在任意界面与桌面使用四指手势。';
+    gestureDetail = '开启后四指收缩显示 UniLaunch，并自动屏蔽系统默认四指手势。';
   } else if (gestureStatus === null) {
     gestureTone = 'idle';
     gestureTitle = '正在检测监听状态…';
@@ -183,8 +184,8 @@ export function SettingsDrawer({
     gestureTitle = `运行中 · ${gestureStatus.devices} 个触控板设备`;
     gestureDetail =
       gestureStatus.framesSeen > 0
-        ? `已收到 ${gestureStatus.framesSeen} 帧触控板数据；在任意界面四指收缩显示、张开隐藏。`
-        : '等待第一次触控板输入；在任意界面四指收缩显示、张开隐藏。';
+        ? `已收到 ${gestureStatus.framesSeen} 帧触控板数据；在任意界面四指收缩显示 UniLaunch（张开隐藏暂未启用）。`
+        : '等待第一次触控板输入；在任意界面四指收缩显示 UniLaunch（张开隐藏暂未启用）。';
   } else {
     gestureTone = 'bad';
     gestureTitle = '监听未运行';
@@ -358,7 +359,7 @@ export function SettingsDrawer({
             <div className="setting-item">
               <div className="setting-meta">
                 <span className="setting-name">图标大小</span>
-                <span className="setting-hint">改变网格列数与每页容量</span>
+                <span className="setting-hint">默认图标尺寸；手动增加行列时图标会按密度自动缩小以适配</span>
               </div>
               <Segmented
                 ariaLabel="图标大小"
@@ -387,24 +388,97 @@ export function SettingsDrawer({
             </h3>
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">每行列数</span>
-                <span className="setting-hint">屏幕较窄时会自动收缩到可容纳的列数</span>
+                <span className="setting-name">每行应用数</span>
+                <span className="setting-hint">
+                  默认自动（当前 {layout.cols} 个）；可手动设为 {MIN_COLUMNS}–{MAX_COLUMNS} 个，超过默认的 8
+                  个时图标会自动缩小以适配窗口。
+                </span>
               </div>
-              <Segmented
-                ariaLabel="每行列数"
-                value={columnOptionValue(settings.columns)}
-                options={COLUMN_OPTIONS}
-                onChange={(value) =>
-                  onChange((previous) => ({
-                    ...previous,
-                    columns: value === 'auto' ? 'auto' : Number(value),
-                  }))
-                }
-              />
-              <p className="setting-footnote">
-                当前网格：{layout.cols} 列 × {layout.rows} 行，每页 {layout.pageSize} 格
-              </p>
+              <div className="stepper-row">
+                <button
+                  type="button"
+                  className="stepper-button"
+                  aria-label="减少每行应用数"
+                  disabled={currentColumns <= MIN_COLUMNS}
+                  onClick={() => stepColumns(-1)}
+                >
+                  −
+                </button>
+                <span className="stepper-value" aria-live="polite">
+                  {settings.columns === 'auto' ? `自动（${layout.cols}）` : `${settings.columns} 个`}
+                </span>
+                <button
+                  type="button"
+                  className="stepper-button"
+                  aria-label="增加每行应用数"
+                  disabled={currentColumns >= MAX_COLUMNS}
+                  onClick={() => stepColumns(1)}
+                >
+                  +
+                </button>
+                {settings.columns === 'auto' ? (
+                  <span className="stepper-auto-hint">点 ± 改为手动</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() =>
+                      onChange((previous) => ({ ...previous, columns: 'auto' }))
+                    }
+                  >
+                    恢复自动
+                  </button>
+                )}
+              </div>
             </div>
+
+            <div className="setting-item">
+              <div className="setting-meta">
+                <span className="setting-name">每列应用数</span>
+                <span className="setting-hint">
+                  即每页显示多少行；默认自动（当前 {layout.rows} 行），可手动设为 {MIN_ROWS}–{MAX_ROWS} 个。
+                </span>
+              </div>
+              <div className="stepper-row">
+                <button
+                  type="button"
+                  className="stepper-button"
+                  aria-label="减少每列应用数"
+                  disabled={currentRows <= MIN_ROWS}
+                  onClick={() => stepRows(-1)}
+                >
+                  −
+                </button>
+                <span className="stepper-value" aria-live="polite">
+                  {settings.rows === 'auto' ? `自动（${layout.rows}）` : `${settings.rows} 行`}
+                </span>
+                <button
+                  type="button"
+                  className="stepper-button"
+                  aria-label="增加每列应用数"
+                  disabled={currentRows >= MAX_ROWS}
+                  onClick={() => stepRows(1)}
+                >
+                  +
+                </button>
+                {settings.rows === 'auto' ? (
+                  <span className="stepper-auto-hint">点 ± 改为手动</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => onChange((previous) => ({ ...previous, rows: 'auto' }))}
+                  >
+                    恢复自动
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="setting-footnote">
+              当前网格：{layout.cols} 列 × {layout.rows} 行，每页 {layout.pageSize} 格
+              {iconScaled ? ` · 图标已自动缩放至 ${layout.icon}px 以适配` : ''}
+            </p>
 
             <div className="setting-item">
               <div className="setting-meta">
@@ -528,7 +602,7 @@ export function SettingsDrawer({
               <div className="setting-item is-inline">
                 <div className="setting-meta">
                   <span className="setting-name">四指捏合手势</span>
-                  <span className="setting-hint">四指收缩显示 UniLaunch，四指张开隐藏；所有界面与桌面均生效</span>
+                  <span className="setting-hint">四指收缩显示 UniLaunch（张开隐藏暂未启用）；开启时自动屏蔽系统四指默认手势，所有界面与桌面均生效</span>
                 </div>
                 <Switch
                   label="四指捏合手势"
@@ -593,8 +667,7 @@ export function SettingsDrawer({
                     ) : null}
                   </div>
                   <p className="gesture-help">
-                    接管会先备份当前设置，再关闭系统的「App（四指捏拢）」和「显示桌面（四指张开）」手势，并短暂重启
-                    Dock 使其立即生效；可随时恢复。
+                    开启四指手势时 UniLaunch 会自动备份并关闭系统默认的「App（四指捏拢）」和「显示桌面（四指张开）」手势，避免两边同时触发；若自动接管失败，可点上方按钮重试，或点「打开触控板设置」手动关闭。接管会短暂重启 Dock，可随时恢复。
                   </p>
                 </div>
               ) : null}
@@ -610,7 +683,7 @@ export function SettingsDrawer({
               ) : null}
               <p className="gesture-help">
                 首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中打开 UniLaunch（macOS 27.3
-                及以后版本显示为「设备控制与数据访问」）。更新或重装安装包后，系统可能要求重新授权。
+                及以后版本显示为「设备控制与数据访问」）。更新或重装安装包后，系统可能要求重新授权。开启手势时默认会自动屏蔽系统「App / 显示桌面」四指手势；关闭手势开关或点击「恢复系统默认」即可还原。
               </p>
             </section>
           ) : null}

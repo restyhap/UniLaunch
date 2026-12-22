@@ -85,7 +85,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.2.1',
+    version: '0.2.2',
     platform: 'web',
     arch: 'web',
     configDir: '浏览器 localStorage（演示）',
@@ -170,7 +170,10 @@ export async function setGlobalHotkey(accelerator: string): Promise<string> {
 export async function hideWindow(): Promise<void> {
   if (isTauriRuntime()) {
     await invoke<void>('hide_window');
+    return;
   }
+  // 浏览器演示模式：派发事件便于 E2E 验证“点击空白隐藏”逻辑。
+  window.dispatchEvent(new CustomEvent('unilaunch:preview-hide'));
 }
 
 export async function quitApp(): Promise<void> {

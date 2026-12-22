@@ -40,14 +40,6 @@ export const SORT_OPTIONS: readonly { value: SortMode; label: string }[] = [
   { value: 'custom', label: '自定义顺序' },
 ];
 
-export const COLUMN_OPTIONS: readonly { value: 'auto' | '5' | '6' | '7' | '8'; label: string }[] = [
-  { value: 'auto', label: '自动' },
-  { value: '5', label: '5' },
-  { value: '6', label: '6' },
-  { value: '7', label: '7' },
-  { value: '8', label: '8' },
-];
-
 export const HOTKEY_PRESETS: readonly { value: string; label: string }[] = [
   { value: 'Alt+Space', label: '默认（Option / Alt + Space）' },
   { value: 'Ctrl+Shift+Space', label: 'Ctrl + Shift + Space' },
@@ -91,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   iconSize: 'md',
   showLabels: true,
   columns: 'auto',
+  rows: 'auto',
   grouping: 'classic',
   sortBy: 'default',
   globalHotkey: 'Alt+Space',

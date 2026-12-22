@@ -30,6 +30,7 @@ describe('mergeSettings', () => {
         iconSize: 'lg',
         showLabels: false,
         columns: 6,
+        rows: 8,
         grouping: 'category',
         sortBy: 'recent',
         globalHotkey: 'Ctrl+Shift+Space',
@@ -53,6 +54,7 @@ describe('mergeSettings', () => {
       iconSize: 'lg',
       showLabels: false,
       columns: 6,
+      rows: 8,
       grouping: 'category',
       sortBy: 'recent',
       globalHotkey: 'Ctrl+Shift+Space',
@@ -101,14 +103,22 @@ describe('mergeSettings', () => {
     expect(settings.globalHotkey).toBe(DEFAULT_SETTINGS.globalHotkey);
   });
 
-  it('clamps blur at the lower bound and only permits columns 5–8', () => {
+  it('clamps blur and only permits columns 4–16 and rows 3–12', () => {
     expect(mergeSettings({ backgroundBlur: -10 }).backgroundBlur).toBe(0);
     expect(mergeSettings({ backgroundBlur: 12.6 }).backgroundBlur).toBe(13);
-    expect(mergeSettings({ columns: 4 }).columns).toBe('auto');
-    expect(mergeSettings({ columns: 9 }).columns).toBe('auto');
-    expect(mergeSettings({ columns: 5 }).columns).toBe(5);
-    expect(mergeSettings({ columns: 8 }).columns).toBe(8);
+    expect(mergeSettings({ columns: 3 }).columns).toBe('auto');
+    expect(mergeSettings({ columns: 17 }).columns).toBe('auto');
+    expect(mergeSettings({ columns: 4 }).columns).toBe(4);
+    expect(mergeSettings({ columns: 12 }).columns).toBe(12);
+    expect(mergeSettings({ columns: 16 }).columns).toBe(16);
     expect(mergeSettings({ columns: 6.5 }).columns).toBe('auto');
+    expect(mergeSettings({ rows: 2 }).rows).toBe('auto');
+    expect(mergeSettings({ rows: 13 }).rows).toBe('auto');
+    expect(mergeSettings({ rows: 3 }).rows).toBe(3);
+    expect(mergeSettings({ rows: 8 }).rows).toBe(8);
+    expect(mergeSettings({ rows: 12 }).rows).toBe(12);
+    expect(mergeSettings({ rows: 5.5 }).rows).toBe('auto');
+    expect(mergeSettings({}).rows).toBe('auto');
   });
 
   it('serializes a versioned payload that round-trips', () => {

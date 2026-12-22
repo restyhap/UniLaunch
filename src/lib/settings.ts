@@ -79,10 +79,20 @@ function columnsValue(value: unknown): number | 'auto' {
   if (value === 'auto') {
     return 'auto';
   }
-  if (typeof value === 'number' && Number.isInteger(value) && value >= 5 && value <= 8) {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 4 && value <= 16) {
     return value;
   }
   return DEFAULT_SETTINGS.columns;
+}
+
+function rowsValue(value: unknown): number | 'auto' {
+  if (value === 'auto') {
+    return 'auto';
+  }
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 3 && value <= 12) {
+    return value;
+  }
+  return DEFAULT_SETTINGS.rows;
 }
 
 /**
@@ -128,6 +138,7 @@ export function mergeSettings(raw: unknown): Settings {
     }
   }
   settings.columns = columnsValue(source.columns);
+  settings.rows = rowsValue(source.rows);
   settings.customOrder = stringList(source.customOrder);
   settings.hidden = stringList(source.hidden);
   settings.renamed = renamedMap(source.renamed);

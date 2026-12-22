@@ -383,10 +383,45 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
     checks += 1;
 
-    await drawer.getByRole('button', { name: '5', exact: true }).click();
+    // 每行应用数：自动（8）→ 减到 5 → 恢复自动 → 增到 10（超过默认 8 个，图标自动缩小）
+    for (let i = 0; i < 3; i += 1) {
+      await drawer.getByRole('button', { name: '减少每行应用数' }).click();
+    }
     await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 30);
-    ok((await drawer.textContent()).includes('当前网格：5 列 × 6 行，每页 30 格'), '固定 5 列后应变为 5×6 / 30 格');
-    await drawer.getByRole('button', { name: '自动', exact: true }).click();
+    ok(
+      (await drawer.textContent()).includes('当前网格：5 列 × 6 行，每页 30 格'),
+      '手动设为 5 列后应变为 5×6 / 30 格',
+    );
+    await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    checks += 1;
+
+    await drawer.getByRole('button', { name: '增加每行应用数' }).click();
+    await drawer.getByRole('button', { name: '增加每行应用数' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 51);
+    await waitForSettings(page, (s) => s.columns === 10, '每行应用数写入 10');
+    const wideGridText = await drawer.textContent();
+    ok(
+      wideGridText.includes('当前网格：10 列 × 6 行，每页 60 格') &&
+        wideGridText.includes('图标已自动缩放'),
+      '每行 10 个应用应生效并自动缩小图标以适配',
+    );
+    await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    checks += 1;
+
+    // 每列应用数：增到 8 行（每页 64 格；示例应用顶层 51 项全部显示）
+    await drawer.getByRole('button', { name: '增加每列应用数' }).click();
+    await drawer.getByRole('button', { name: '增加每列应用数' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 51);
+    await waitForSettings(page, (s) => s.rows === 8, '每列应用数写入 8');
+    const tallGridText = await drawer.textContent();
+    ok(
+      tallGridText.includes('当前网格：8 列 × 8 行，每页 64 格') &&
+        tallGridText.includes('图标已自动缩放'),
+      '手动设为 8 列（行）后应变为 8×8 / 64 格并自动缩小图标',
+    );
+    await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
     checks += 1;
 
@@ -424,6 +459,25 @@ async function main() {
       '刷新后重命名与自定义排序状态应保持',
     );
     ok((await page.locator('.page-dot').count()) === 2, '刷新后仍有 2 页');
+
+    // ------------------------------------------------------------------
+    // 10. 点击空白处隐藏界面；点击应用不触发空白隐藏
+    // ------------------------------------------------------------------
+    await page.evaluate(() => {
+      window.__unilaunchHideCount = 0;
+      window.addEventListener('unilaunch:preview-hide', () => {
+        window.__unilaunchHideCount += 1;
+      });
+    });
+    await page.locator('.stage').click({ position: { x: 18, y: 300 } });
+    await page.waitForFunction(() => window.__unilaunchHideCount === 1);
+    ok(true, '点击启动台空白区域应调用隐藏窗口');
+    await page.locator('[data-tile-id="demo-figma"]').click();
+    await page.locator('.toast').filter({ hasText: '已启动「设计工具」' }).waitFor();
+    ok(
+      (await page.evaluate(() => window.__unilaunchHideCount)) === 1,
+      '点击应用图块不应被当作空白点击',
+    );
 
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);
 

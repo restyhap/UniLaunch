@@ -402,9 +402,17 @@ export default function App() {
       computeLayout(viewport.width, viewport.height, {
         iconSize: settings.iconSize,
         columns: settings.columns,
+        rows: settings.rows,
         showLabels: settings.showLabels,
       }),
-    [viewport.width, viewport.height, settings.iconSize, settings.columns, settings.showLabels],
+    [
+      viewport.width,
+      viewport.height,
+      settings.iconSize,
+      settings.columns,
+      settings.rows,
+      settings.showLabels,
+    ],
   );
 
   const effectiveTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
@@ -877,6 +885,31 @@ export default function App() {
     event.preventDefault();
   }
 
+  function handleStageClick(event: ReactMouseEvent<HTMLElement>): void {
+    // 点击启动台的空白区域隐藏界面；图块、按钮、输入框、空状态内容和文件夹标题不动。
+    if (launchBusyRef.current) {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) {
+      return;
+    }
+    if (
+      target.closest(
+        '[data-tile-id], button, a, input, select, textarea, .empty-state, .folder-head, .context-menu, .modal-card',
+      )
+    ) {
+      return;
+    }
+    setQuery('');
+    setOpenFolderId(null);
+    setEditMode(false);
+    setContextMenu(null);
+    void hideWindow().catch((error: unknown) => {
+      console.warn('点击空白隐藏窗口失败', error);
+    });
+  }
+
   function handleStageWheel(event: ReactWheelEvent<HTMLElement>): void {
     if (mode !== 'pages' || settingsOpen || contextMenu !== null || renameTarget !== null) {
       return;
@@ -1226,7 +1259,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="stage" onWheel={handleStageWheel}>
+          <main className="stage" onWheel={handleStageWheel} onClick={handleStageClick}>
             {mode === 'pages' ? (
               <div className={`pages-view dir-${pageDir}`} key={`page-${safePage}`}>
                 <LauncherGrid

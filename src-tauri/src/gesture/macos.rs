@@ -107,7 +107,14 @@ fn error_for_code(code: i32) -> String {
     }
 }
 
+/// 先不实现「四指张开隐藏」：PinchOut 仍由状态机识别，但不执行窗口操作。
+/// 后续需要时把这里改为 true 即可恢复。
+const ENABLE_PINCH_OUT_HIDE: bool = false;
+
 fn dispatch_gesture(app: &AppHandle, direction: GestureDirection) {
+    if direction == GestureDirection::PinchOut && !ENABLE_PINCH_OUT_HIDE {
+        return;
+    }
     let app_for_ui = app.clone();
     let result = app.run_on_main_thread(move || match direction {
         GestureDirection::PinchIn => crate::show_main_window(&app_for_ui),
@@ -115,6 +122,17 @@ fn dispatch_gesture(app: &AppHandle, direction: GestureDirection) {
     });
     if let Err(err) = result {
         eprintln!("[unilaunch] 触控板手势事件派发失败：{err}");
+    }
+}
+
+/// 开启四指手势时自动屏蔽会抢占的系统默认手势（系统「App」/「显示桌面」）。
+/// 只有检测到冲突时才写偏好并重启 Dock；用户手动关闭过系统手势时不改动。
+fn suppress_system_conflicts_if_needed(config_dir: &std::path::Path) {
+    if system_gestures::active_conflicts().is_empty() {
+        return;
+    }
+    if let Err(err) = system_gestures::takeover(config_dir) {
+        eprintln!("[unilaunch] 自动接管系统默认四指手势失败：{err}");
     }
 }
 
@@ -241,17 +259,19 @@ pub fn initialize(app: AppHandle, enabled: bool, config_dir: PathBuf) {
         state.enabled = enabled;
         state.config_dir = Some(config_dir.clone());
     }
-    // 如果上次在关闭手势的状态下退出（或配置被手动修改），把系统默认手势恢复回来。
-    if !enabled && system_gestures::takeover_active(&config_dir) {
-        if let Err(err) = system_gestures::restore(&config_dir) {
-            eprintln!("[unilaunch] 恢复系统默认手势失败：{err}");
-        }
-    }
     {
         let _control = lock_control();
         if enabled {
+            // 默认开启四指手势时自动屏蔽系统默认的 App / 显示桌面四指手势，
+            // 避免两边同时触发；原始值已快照，可在设置中恢复。
+            suppress_system_conflicts_if_needed(&config_dir);
             // 监听器先启动；权限是否已授予由状态返回，前端会请求系统授权并给出引导。
             let _ = start_listener();
+        } else if system_gestures::takeover_active(&config_dir) {
+            // 上次在关闭手势的状态下退出（或配置被手动修改），把系统默认手势恢复回来。
+            if let Err(err) = system_gestures::restore(&config_dir) {
+                eprintln!("[unilaunch] 恢复系统默认手势失败：{err}");
+            }
         }
     }
     let _ = HEALTH.get_or_init(|| {
@@ -274,6 +294,9 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<GestureStatus, Stri
         stop_listener();
         if enabled {
             let _ = start_listener();
+            if let Some(dir) = config_dir.as_deref() {
+                suppress_system_conflicts_if_needed(dir);
+            }
         } else if let Some(dir) = config_dir.as_deref() {
             // 关闭 UniLaunch 手势时，把系统默认四指手势还给系统。
             if system_gestures::takeover_active(dir) {

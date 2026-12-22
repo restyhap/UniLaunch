@@ -5,10 +5,10 @@
 
 | | |
 |---|---|
-| **当前版本** | 0.2.1 |
-| **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听） |
+| **当前版本** | 0.2.2 |
+| **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听、自动屏蔽系统默认手势与恢复） |
 | **代码支持平台** | macOS / Windows / Linux（后两者已实现扫描/启动逻辑，尚未在真机编译验证，见「跨平台支持与限制」） |
-| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.2.1_aarch64.dmg` |
+| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.2.2_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
 ---
@@ -25,7 +25,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 ### 1.2 与 LaunchOS 的能力对照
 
-| 能力 | LaunchOS（原型） | UniLaunch 0.2.1 |
+| 能力 | LaunchOS（原型） | UniLaunch 0.2.2 |
 |---|---|---|
 | 全屏应用网格 + 毛玻璃壁纸 | 有 | 有（4 套壁纸 / 磨砂强度可调 / 深浅主题） |
 | 顶部搜索 | 有 | 有；支持重命名、去重音、结果按前缀 > 词首 > 包含排序，命中文件夹内应用并显示来源角标 |
@@ -35,10 +35,10 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 | 右键快捷菜单 | 有 | 有（打开、在访达/资源管理器/文件管理器中显示、重命名、隐藏、整理布局；菜单可键盘操作） |
 | 拖拽整理 | Pro 功能 | 有；「整理」模式下拖动重排并持久化为自定义顺序、点 × 隐藏（可撤销） |
 | 隐藏 / 重命名 / 批量恢复 | Pro 功能 | 有；设置 → 应用管理可恢复隐藏应用、一键还原全部自定义名称 |
-| 布局自定义 | Pro 功能（行列/网格） | 有；自动列数或固定 5–8 列、图标大中小、显示/隐藏名称；网格容量与分页共用同一份计算 |
+| 布局自定义 | Pro 功能（行列/网格） | 更全面：每行应用数（自动 / 4–16）与每列应用数（自动 / 3–12）可分别调节；默认自动 8 列；超过默认密度时图标自动缩小适配，仍放不下才夹紧到可容纳范围 |
 | 最近使用 / 使用频率 | 部分 | 有；记录启动次数与最近使用时间，可按「最近使用」排序 |
 | 全局热键唤起 | 有（F4 / 触控板等） | 有；默认 `Option + Space`（其他平台 `Alt + Space`），可在设置中切换 4 个预设；失败自动回退并提示 |
-| 触控板四指捏合唤起 | 有（Pro：Launch with Trackpad Gesture） | 有（macOS）；所有界面与桌面生效：四指收缩显示、张开隐藏；支持不抬手的连续开合；读取原始触控板触点（私有 `MultitouchSupport.framework`），需辅助功能授权；检测并可一键接管/恢复系统默认的「App / 显示桌面」四指手势 |
+| 触控板四指捏合唤起 | 有（Pro：Launch with Trackpad Gesture） | 有（macOS）；所有界面与桌面生效：四指收缩显示启动台；开启时自动备份并屏蔽系统默认的「App / 显示桌面」四指手势，避免同时触发（张开隐藏暂未启用，后续可恢复）；读取原始触控板触点（私有 `MultitouchSupport.framework`），需辅助功能授权 |
 | 系统 Dock 集成 | 有 | 不做（跨平台不可移植）；改为托盘常驻 + 自身分页/整理 |
 | 导入原生 Launchpad 布局 | 有 | 未实现（数据格式不可跨平台移植，且涉及读取系统私有数据库） |
 | 付费 / 试用授权 | 有 | 本版本不含商业化授权；仅在本机保存设置与统计 |
@@ -67,9 +67,11 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 | `⌘,` / `Ctrl+,` | 打开设置 |
 | `⌘Q` / `Ctrl+Q` | 保存设置后退出 UniLaunch |
 | 右键 / 菜单键 | 打开应用 / 文件夹的上下文菜单 |
-| **四指收缩 / 四指张开（触控板，全局）** | **显示 / 隐藏 UniLaunch**；在任意应用、桌面或文件管理器上均生效（macOS，需辅助功能授权） |
+| **四指收缩（触控板，全局）** | **显示并聚焦 UniLaunch**；在任意应用、桌面或文件管理器上均生效（macOS，需辅助功能授权）。开启手势时会自动屏蔽系统默认的「App / 显示桌面」四指手势；**四指张开隐藏暂未启用** |
+| **点击应用图块** | 打开应用；若应用已在运行则切换到它（macOS `open <App>` 会激活已有实例） |
+| **点击启动台空白处** | 隐藏界面（图块、按钮、输入框、文件夹标题与空状态内容不触发） |
 
-> 全局唤醒热键与上表独立：窗口隐藏时按 `Option+Space`（macOS）或设置的组合即可唤出；再次按下隐藏。托盘图标左键（Windows/Linux 视桌面环境）或菜单项「打开 UniLaunch」也能唤出。触控板手势是**方向性**的：收缩永远显示并聚焦，张开永远隐藏（不随热键的 toggle 状态变化）；不抬手时「收缩 → 张开 → 收缩」可连续开合。
+> 全局唤醒热键与上表独立：窗口隐藏时按 `Option+Space`（macOS）或设置的组合即可唤出；再次按下隐藏。托盘图标左键（Windows/Linux 视桌面环境）或菜单项「打开 UniLaunch」也能唤出。触控板手势目前只实现方向性的「收缩显示」；`PinchOut` 状态机仍保留但暂不执行隐藏，便于后续按需开启。
 
 ---
 
@@ -79,23 +81,23 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 - **图标流水线**：`.icns → sips → 192px PNG`；只有 `CFBundleIconName`（Assets.car）的应用通过系统自带 `osascript` JXA 调 `NSWorkspace.iconForFile` 获取真实图标；全部图标按应用稳定 id 缓存在 `app_cache_dir/icons`，应用更新后（以 `Info.plist` mtime 判断）自动重建；并发上限 6；最终以 data URL 随应用列表一次性返回。
 - **启动**：仅后端维护的 `app id → 可执行目标` 表可被启动；前端不能传任意路径/命令。macOS 使用 `open <App>`；Windows 使用 `cmd /C start "" <lnk>`；Linux 解析 `.desktop` 的 `Exec` 后直接 spawn，失败时降级 `gtk-launch`。
 - **搜索**：对显示名做去重音、大小写不敏感匹配；前缀 > 词首 > 包含；同分按使用次数、名称排序；文件夹内应用也能被命中并看到所属文件夹角标。
-- **文件夹与布局**：经典 / 按类别 / 全平铺三种模式；固定列数会在窗口过窄时收窄到可容纳列数。
+- **文件夹与布局**：经典 / 按类别 / 全平铺三种模式；每行应用数（自动或手动 4–16）与每列应用数（自动或手动 3–12）独立可调。自动模式保持最多 8 列 / 8 行（1440×900 下为 8×6，默认每行 8 个）；手动提高密度时优先缩小图标与间距（最小 36px）以塞进窗口，仍放不下才夹紧到可容纳行列数；设置页实时显示当前网格与缩放后的图标尺寸。
 - **整理模式**：拖动应用调整顺序（HTML5 DnD，带拖拽态、目标高亮、落点插入），自动切换为自定义排序；右上角 × 隐藏并弹出可撤销 Toast；完成后退出并保留顺序。
 - **右键菜单**：打开、在访达/资源管理器中显示、重命名、隐藏、整理布局；支持方向键 / Home / End 导航；自动夹紧到视口内。
 - **重命名**：只影响 UniLaunch 内的显示名；修改后立即参与排序与搜索；可由设置中的「全部还原」清空。
 - **设置抽屉**：
   - 外观：主题（跟随系统 / 浅色 / 深色）、壁纸（极光 / 晨雾 / 暮色 / 石墨，带缩略预览）、背景磨砂 0–36px、图标大小（小 / 中 / 大）、显示应用名称。
-  - 布局：每行列数（自动 / 5 / 6 / 7 / 8）并实时显示「当前 N 列 × M 行，每页 K 格」、文件夹分组、排序方式。
+  - 布局：每行应用数（自动或 4–16 步进器）与每列应用数（自动或 3–12 步进器），实时显示「当前 N 列 × M 行，每页 K 格」；手动增加超过默认 8 个时自动缩小图标并标注实际尺寸；另含文件夹分组、排序方式。
   - 唤醒与启动：全局唤醒快捷键（4 个预设 + 当前生效展示 + 占用/失败提示）、启动后是否隐藏启动台。
-  - 触控板手势（仅 macOS）：四指捏合开关（默认开启）、监听与权限状态展示、授权辅助功能、打开系统设置、重新检测；设置抽屉打开期间每 1.5 秒自动刷新状态。
+  - 触控板手势（仅 macOS）：四指捏合开关（默认开启）、监听与权限状态展示、授权辅助功能、打开系统设置、重新检测；显示「已自动接管系统默认四指手势」或冲突警告卡片（重新接管 / 打开触控板设置 / 恢复系统默认）；设置抽屉打开期间每 1.5 秒自动刷新状态。
   - 应用管理：已发现 / 已隐藏 / 已重命名统计、重新扫描、打开配置目录、隐藏列表逐项恢复、重命名全部还原。
   - 关于：版本、运行平台、配置目录、快捷键速查、退出按钮、隐私声明。
 - **全局四指手势（macOS）**：
   - Rust/C 桥接层（`src-tauri/src/gesture/`）通过 `dlopen` 使用私有 `MultitouchSupport.framework`，在应用后台/窗口隐藏时也持续接收触控板原始触点；仅统计落下的手指（`making` / `touching`），不拦截、不修改系统手势。
   - 纯 Rust 状态机识别：恰好 4 指、平均两两距离（6 对）相对基准收缩到 ≤ 72% → `PinchIn`；在已触发的基准上张开到 ≥ 138% → `PinchOut`；最短 20ms / 窗口 700ms / 触发后 120ms 冷却 / 每次触发后只接受反向手势；抬手即复位。平移、旋转、轻微抖动、慢速停留、2/3/5 指均不会触发。
-  - `PinchIn` → 主线程 `show + set_focus`；`PinchOut` → 主线程 `hide`。监听器新启动时枚举所有可用触控板（`MTDeviceCreateList`，回退 `MTDeviceCreateDefault`），并在后台每 5 秒检查 `MTDeviceIsRunning`，睡眠唤醒/句柄失效时自动重启监听。
+  - `PinchIn` → 主线程 `show + set_focus`；**`PinchOut` 暂不执行隐藏**（`ENABLE_PINCH_OUT_HIDE=false`，状态机仍识别以便后续按需启用）。监听器新启动时枚举所有可用触控板（`MTDeviceCreateList`，回退 `MTDeviceCreateDefault`），并在后台每 5 秒检查 `MTDeviceIsRunning`，睡眠唤醒/句柄失效时自动重启监听。
   - 权限：启动时若检测到未授权会自动触发一次系统辅助功能授权提示（并弹出可一键打开设置的 Toast）；设置里可再次请求授权、打开「系统设置 → 隐私与安全性」对应面板、重新检测（重新注册设备回调）。
-  - 系统默认手势冲突：macOS 默认把四指捏拢绑定为系统「App」、四指张开绑定为「显示桌面」。UniLaunch 的原始监听是只读的，无法阻止系统动作抢占；因此启动时会检测这两个系统默认手势，设置页给出醒目警告，用户点击「关闭系统默认并接管四指手势」后：备份原 `defaults` 到 `<app_config_dir>/gesture_system_backup.json` → 关闭两个系统手势（内置/蓝牙触控板域 + Dock 门控键）→ 通过私有 `NXOpenEventStatus`/`IOConnectSetCFProperties` 立即生效 → 重启 Dock。可随时点击「恢复系统默认」按快照精确还原；关闭 UniLaunch 的四指手势开关时也会自动恢复系统手势。
+  - **系统默认手势自动屏蔽（0.2.2）**：macOS 默认把四指捏拢绑定为系统「App」、四指张开绑定为「显示桌面」。原始监听是只读的，无法消费系统手势，因此开启四指手势时（启动或重新打开开关）会检测这两个系统手势：若仍开启，则自动把原始 `defaults` 备份到 `<app_config_dir>/gesture_system_backup.json` → 关闭内置/蓝牙触控板域的 `TrackpadFourFingerPinchGesture` / `TrackpadFiveFingerPinchGesture` 与 Dock 门控键 → 通过私有 `NXOpenEventStatus`/`IOConnectSetCFProperties` 立即更新内核 → 重启 Dock。通常无需额外点击；设置页显示「已接管四指手势」。可随时点「恢复系统默认」或关闭本应用手势开关按快照精确还原；若自动接管失败，冲突卡片会保留「重新接管 / 打开触控板设置」手动兜底。
 - **托盘 & 单实例**：托盘菜单（打开 / 重新扫描应用 / 退出）；重复启动只保留一个实例并把已有窗口唤到前台。
 - **持久化**：设置写入 `<app_config_dir>/state.json`（原子写临时文件 + rename；2 MiB 上限；读取时逐字段容错合并）；畸形/越界字段自动回退默认值；写失败有提示且不刷屏。
 
@@ -122,7 +124,7 @@ desktop-08-Launch/
 │   │   ├── format.ts           快捷键格式化、平台名、版本解析
 │   │   ├── api.ts              Tauri invoke 封装 + 浏览器演示模式降级
 │   │   ├── demo.ts             仅浏览器预览使用的示例应用
-│   │   └── *.test.ts           Vitest 单测（41 个）
+│   │   └── *.test.ts           Vitest 单测（46 个）
 │   └── main.tsx                StrictMode 挂载
 ├── src-tauri/                  Rust 后端（Tauri 2.13）
 │   ├── tauri.conf.json         窗口、CSP、打包配置
@@ -176,27 +178,33 @@ desktop-08-Launch/
   MultitouchSupport 原始帧 [state==3/4 的触点坐标]
     → C 回调过滤 → Rust frame_callback（按设备维护 PinchDetector）
     → PinchIn：run_on_main_thread { show_main_window + set_focus }
-    → PinchOut：run_on_main_thread { hide_main_window }
+    → PinchOut：目前仅识别，不执行隐藏（ENABLE_PINCH_OUT_HIDE=false）
   设置开关 → set_gesture_enabled（停/启监听）→ gesture_status 状态轮询（抽屉打开时 1.5s）
   健康线程（5s）→ MTDeviceIsRunning 失效时自动 stop + start（睡眠唤醒恢复）
-  系统默认手势冲突 → gesture_status 检测 Trackpad*PinchGesture（两套触控板域）
-    → takeover_system_gestures：备份快照 → 写 0 / Dock 门控关闭 → NXOpenEventStatus 立即生效 → killall Dock
-    → restore_system_gestures / 关闭手势开关：按快照还原（原本不存在的键删除）
+  系统默认手势（开启手势时自动执行）：
+    initialize / set_gesture_enabled(true) → active_conflicts? → takeover
+      → 备份快照 gesture_system_backup.json → 两套触控板域写 0 + Dock 门控关闭
+      → NXOpenEventStatus / IOConnectSetCFProperties 立即生效 → killall Dock
+    关闭手势开关 / restore_system_gestures：按快照还原（原本不存在的键删除）
+  点击应用图块 → launch_app(id) → macOS `open <path>` 打开或激活已有实例 → 启动后隐藏
+  点击启动台空白处 → 前端 handleStageClick → hide_window（图块/按钮/输入控件不触发）
 ```
 
 ### 3.2 关键设计决定
 
 | 问题 | 取舍 | 理由 |
 |---|---|---|
-| 布局与分页 | 用 `computeLayout` 同一份纯函数同时算 CSS 网格与 `pageSize` | 杜绝「显示了 35 格却按 48 分页」这类视觉/逻辑漂移；可单测 |
+| 布局与分页 | 用 `computeLayout` 同一份纯函数同时算 CSS 网格、实际图标尺寸与 `pageSize` | 杜绝「显示了 35 格却按 48 分页」这类视觉/逻辑漂移；手动更多行列时自动缩小图标仍保证内容完整落在视口内；可单测 |
+| 手动行列密度 | 自动模式保持不变（最多 8×8）；手动模式允许每行 4–16、每列 3–12；先缩小图标与间距（≥36px），再夹紧到可容纳范围 | 「默认 8 个、可设置更多个」与启动台观感兼得；不会因为设置过大把图标挤出屏幕 |
 | 目录/搜索/文件夹 | 纯函数 `buildCatalogView` + `searchCatalog`，React 层只做 memo | 业务规则与视图解耦，易测、易复核 |
 | 图标缓存 | Rust 侧磁盘缓存 192px PNG，data URL 回传 | WKWebView 不适合直接显示 `.icns`；data URL 不需要放开文件系统作用域或 asset 协议 |
 | 已注册应用启动 | 前端只传 id；目标表在后端 | 把「启动任意程序」的能力收窄为「启动扫描结果中的程序」 |
 | 配置读写 | 前端定义结构，后端只校验 JSON 对象、大小、原子落盘；读取时前端逐字段合并 | 后续加设置字段不需要迁移后端；损坏配置不拖垮启动 |
 | 全局热键切换 | 先注册新组合，成功后再注销旧组合 | 新组合被占用时不会把用户唯一可用的热键弄丢 |
-| 触控板手势 | 原生 Rust/C 层读原始触点，纯 Rust 状态机判定方向；`PinchIn` 只显示、`PinchOut` 只隐藏 | WebView 收不到全局手势；方向性语义比 toggle 更符合「收缩显示、张开隐藏」；不依赖 WebView 是否存活/可见 |
-| 手势连续反向 | 触发后进入「只接受反向手势」相位，基准固定在本次触发时的指间距 | 支持不抬手连续开合；同方向继续移动不会重复触发；抬手立即复位 |
-| 手势权限 | 不阻塞监听启动，状态如实上报未授权并给出授权/检测入口；启动不自动弹系统授权框 | 不打扰首次启动；授权后曲线可用且用户能看懂失败原因 |
+| 触控板手势 | 原生 Rust/C 层读原始触点，纯 Rust 状态机判定方向；当前只执行 `PinchIn` 显示，`PinchOut` 保留识别但暂不隐藏 | WebView 收不到全局手势；先按需求只做「收缩显示」，后续打开 `ENABLE_PINCH_OUT_HIDE` 即可启用张开隐藏；不依赖 WebView 是否存活/可见 |
+| 系统默认手势冲突 | 开启四指手势时自动接管：先快照再关闭系统「App / 显示桌面」四指手势；提供手动恢复；关闭手势开关自动恢复 | 原始监听无法消费系统手势，不关闭系统默认会同时触发；自动接管让用户无需额外操作，快照保证可精确还原 |
+| 手势连续反向 | 触发后进入「只接受反向手势」相位，基准固定在本次触发时的指间距 | 为后续「张开隐藏」保留连续开合能力；同方向继续移动不会重复触发；抬手立即复位 |
+| 手势权限 | 启动时未授权会自动触发一次系统授权提示，并在状态中如实上报未授权 | 用户明确同意该权限；自动提示减少找不到授权入口的问题，授权前热键/托盘照常可用 |
 | 浏览器预览 | `api.ts` 在非 Tauri 环境回退到示例数据 + localStorage | `npm run dev`、E2E 可独立于 Rust 运行；真实环境全部走 Tauri 命令 |
 
 ### 3.3 安全与防滥用（从 LaunchOS 保护机制研究得到的落地经验）
@@ -207,7 +215,7 @@ desktop-08-Launch/
 - **CSP**：`default-src 'self'`；只允许 `data:`/`blob:` 图片（图标/壁纸噪点）与 Tauri IPC；禁止远程脚本。
 - **不落敏感数据**：日志不记录应用路径、邮箱、许可证；`state.json` 只存显示偏好与本地使用计数。应用列表与图标缓存只写本机缓存目录，不做任何上传。手势回调只在内存中瞬时处理触点坐标，不落盘、不外发；可选调试日志 `UNILAUNCH_GESTURE_DEBUG=1` 也只输出帧数/触点数/方向，不打印坐标。
 - **进程与环境边界**：macOS 启动用 `Command::new("open").arg(path)`，参数逐个传递、不经过 shell；Linux 字段码先清洗再 spawn；Windows 路径拒绝双引号。
-- **触控板手势的边界**：手势监听只读原始触点（`making`/`touching`），不调用任何注入或拦截接口；需要用户授予辅助功能权限；使用私有 `MultitouchSupport.framework`，因此**不适用于 Mac App Store**，且未来 macOS 版本若变更该框架，会由 `gesture_status` 报告不可用并回退到热键/托盘，不影响应用其余功能。系统默认手势的关闭/恢复只在用户点击设置中的按钮（或关闭本应用手势开关）时执行，写入前先保存完整快照，恢复时精确写回或删除原本不存在的键。
+- **触控板手势的边界**：手势监听只读原始触点（`making`/`touching`），不调用任何注入或拦截接口；需要用户授予辅助功能权限；使用私有 `MultitouchSupport.framework`，因此**不适用于 Mac App Store**，且未来 macOS 版本若变更该框架，会由 `gesture_status` 报告不可用并回退到热键/托盘，不影响应用其余功能。开启四指手势时应用会自动关闭冲突的系统默认四指手势：写入前先保存完整快照（`gesture_system_backup.json`），恢复时精确写回或删除原本不存在的键；关闭本应用手势开关或点击「恢复系统默认」即还原。
 - **已知固有局限**：设置文件是明文 JSON，本机用户可自行修改（这类本地偏好本就不构成安全边界）；若要商业化授权，正确方向是服务端签发短期令牌 + 设备绑定 + 功能分级降级——不要在客户端放共享密钥。
 
 ---
@@ -233,21 +241,22 @@ macOS 产物：
 
 ```text
 src-tauri/target/release/bundle/macos/UniLaunch.app
-src-tauri/target/release/bundle/dmg/UniLaunch_0.2.1_aarch64.dmg
+src-tauri/target/release/bundle/dmg/UniLaunch_0.2.2_aarch64.dmg
 ```
 
 > 安装包是**本机 arm64 构建 + ad-hoc 签名**，未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
 
 ### 4.2.1 启用四指手势（macOS）
 
-> **前提：UniLaunch 必须保持运行**（关闭窗口只会隐藏到托盘/菜单栏，`⌘Q` 或托盘菜单「退出」才会退出）。应用未运行时四指手势不会触发 UniLaunch；如果之前关闭过系统默认手势，则会表现为手势无反应。
+> **前提：UniLaunch 必须保持运行**（关闭窗口只会隐藏到托盘/菜单栏，`⌘Q` 或托盘菜单「退出」才会退出）。应用未运行时四指手势不会触发 UniLaunch。
 
-1. 打开 UniLaunch，打开右上角「设置 → 触控板手势」。若检测到尚未授权，启动时会自动弹出一次系统辅助功能授权提示；也可在设置中点击「授权辅助功能」。
-2. 在系统授权提示中点击打开系统设置，然后在「系统设置 → 隐私与安全性 → 辅助功能」中打开 **UniLaunch** 的开关（macOS 27.3 及以后版本显示为「设备控制与数据访问」）。回到 UniLaunch 设置点击「重新检测」，状态应变为「运行中 · N 个触控板设备」且不再提示未授权。
-3. **处理系统默认手势冲突（关键）**：macOS 默认的「App」（四指捏拢）与「显示桌面」（四指张开）会与 UniLaunch 同时触发并抢占画面。设置页检测到冲突时会显示黄色警告卡片；点击「**关闭系统默认并接管四指手势**」即可由 UniLaunch 备份并关闭这两个系统手势（短暂重启 Dock 生效）。也可以在「系统设置 → 触控板 → 更多手势」中手动把「App（捏拢拇指和其他三指）」与「显示桌面（张开拇指和其他三指）」设为关闭。
-4. 在任意界面或桌面：**四指收缩（捏合）显示 UniLaunch，四指张开隐藏**。不抬手时连续开合也可以。可用 `Esc`、托盘或 `Option+Space` 作为替代入口。
-5. 若想恢复系统默认四指手势：点击设置中的「恢复系统默认」，或把 UniLaunch 的「四指捏合手势」开关关掉（会自动恢复接管前的系统设置）。
-6. 若手势无反应：确认 UniLaunch 正在运行、开关开启、辅助功能已授权、系统默认手势已关闭（冲突卡片消失），然后点击「重新检测」。当前安装包是 ad-hoc 签名，重新编译/替换 `.app` 后系统可能把它当成新的应用，需要先移除旧授权条目再加入新包。
+1. 打开 UniLaunch；若检测到尚未授权辅助功能，启动时会自动弹出一次系统授权提示。在提示中打开系统设置 →「隐私与安全性 → 辅助功能」打开 **UniLaunch** 的开关（macOS 27.3 及以后版本显示为「设备控制与数据访问」）；也可在设置 →「触控板手势」中点击「授权辅助功能」。
+2. 回到 UniLaunch 设置点击「重新检测」，状态应变为「运行中 · N 个触控板设备」。
+3. **系统默认手势会被自动屏蔽**：四指手势开启期间（启动应用或重新打开开关），若检测到系统「App（四指捏拢）」或「显示桌面（四指张开）」仍开启，UniLaunch 会自动备份并关闭这两个系统手势并短暂重启 Dock，设置页显示「已接管四指手势……默认手势已关闭」。通常无需额外操作；若自动接管失败，黄色警告卡片提供「重新接管四指手势 / 打开触控板设置」手动兜底。
+4. 在任意界面或桌面：**四指收缩（捏合）显示并聚焦 UniLaunch**。**张开隐藏目前暂未启用**（张开不会触发任何动作，系统默认的显示桌面也已被屏蔽）。隐藏界面可点击启动台空白处、按 `Esc`、使用 `Option+Space`/托盘。
+5. 点击应用图块：打开应用；若应用已在运行则切换到它，随后 UniLaunch 按「启动后隐藏启动台」设置收起。
+6. 若想恢复系统默认四指手势：点击设置中的「恢复系统默认」，或把 UniLaunch 的「四指捏合手势」开关关掉（会自动按快照恢复接管前的系统设置）。
+7. 若手势无反应：确认 UniLaunch 正在运行、开关开启、辅助功能已授权、系统默认手势已被接管（设置页显示「已接管」），然后点击「重新检测」。当前安装包是 ad-hoc 签名，重新编译/替换 `.app` 后系统可能把它当成新的应用，需要先移除旧授权条目再加入新包。
 
 > 说明：本功能读取 `MultitouchSupport.framework` 的原始触点，属于 macOS 私有接口；无法上架 Mac App Store，未来系统升级可能改变该接口。监听失败时只影响手势，热键、托盘与启动台主体功能不受影响。运行 `UNILAUNCH_GESTURE_DEBUG=1 ./UniLaunch.app/Contents/MacOS/unilaunch` 可在终端看到「帧数 / 触点数 / 方向」调试日志（不包含触点坐标）。
 
@@ -272,16 +281,16 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | 命令 | 覆盖 | 本次实测结果 |
 |---|---|---|
 | `npm run typecheck` | TypeScript 严格模式（`strict` + `noUnusedLocals`） | 通过，0 error |
-| `npm test` | 5 个测试文件：catalog（15）、layout（10）、pagination（5）、settings（8）、format（3），共 41 个测试用例 | 41/41 通过 |
-| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化，共 49 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 49/49 通过（Google Chrome headless） |
+| `npm test` | 5 个测试文件：catalog（15）、layout（15）、pagination（5）、settings（8）、format（3），共 46 个测试用例 | 46/46 通过 |
+| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏，共 55 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 55/55 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 30 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 13 项、系统默认手势冲突/备份/恢复 3 项 | 30/30 通过 |
-| `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 291 KB / gzip 90 KB；CSS 约 37 KB） |
-| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.16 MiB，`UniLaunch_0.2.1_aarch64.dmg` 2.88 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `b98c311b1acf5246ae0425f28722693375f90e555ee2641e5e68d7f3924ebb5b` |
-| `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.2.1`，arm64 |
-| `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription` |
+| `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
+| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.16 MiB，`UniLaunch_0.2.2_aarch64.dmg` 2.88 MiB |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `0519406c4eb6355271e9e716df0a161f9473e5ea4e1d56664702e7e155769ee7` |
+| `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.2.2`，arm64 |
+| `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 
-E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启动 Figma → 使用计数持久化 → Esc 清空 → 第 2 页 → 打开「实用工具」文件夹（7 项）→ 焦点自动落在首项 → 方向键移动 → Esc 返回并还原焦点 → ⌘K/方向键/Enter 启动 → PageDown/PageUp 翻页并还原焦点 → 右键菜单 → 重命名并全选 → 刷新后保留 → 搜索新名称 → 隐藏与撤销 → 整理模式拖放排序（Figma 拖到 Firefox 后）→ 整理模式 × 隐藏/撤销 → 设置开关/壁纸/主题/图标大小/列数/排序 → Esc 关闭焦点还原 → 刷新后持久化检查。
+E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启动 Figma → 使用计数持久化 → Esc 清空 → 第 2 页 → 打开「实用工具」文件夹（7 项）→ 焦点自动落在首项 → 方向键移动 → Esc 返回并还原焦点 → ⌘K/方向键/Enter 启动 → PageDown/PageUp 翻页并还原焦点 → 右键菜单 → 重命名并全选 → 刷新后保留 → 搜索新名称 → 隐藏与撤销 → 整理模式拖放排序（Figma 拖到 Firefox 后）→ 整理模式 × 隐藏/撤销 → 设置开关/壁纸/主题/图标大小 → 每行应用数步进器（自动 8 → 5 → 恢复自动 → 10 且图标自动缩放）→ 每列应用数步进器（8 行）→ 排序方式 → Esc 关闭焦点还原 → 刷新后持久化检查 → 点击空白处触发隐藏（预览事件）且点击应用图块不触发空白隐藏。
 
 ### 5.2 本机真实 Tauri 运行实测
 
@@ -291,13 +300,18 @@ E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启�
 - 退出 Calculator 后，通过桌面级 `Option+Space` 全局快捷键成功重新唤起 UniLaunch。
 - 设置抽屉打开/关闭、切换深色主题即时生效；设置页显示「当前生效：⌥ Space」，证明启动时全局热键注册成功。
 - release 应用在深色主题 + 真实图标下截图核验正常；全程应用日志无报错。
-- **触控板手势（0.2.0 新增，0.2.1 修复默认手势抢占）**：
-  - `bridge.c` 在 macOS 27.2.1 上 `dlopen` 私有框架成功，`MTDeviceCreateList` 枚举到 1 个触控板设备并启动监听；调试构建带 `UNILAUNCH_GESTURE_DEBUG=1` 实测持续收到真实原始触点帧（连续 12,000+ 帧，覆盖 1/2 指等状态），说明原始触控板数据链路真实可用。
-  - 纯 Rust 检测器 13 项单测全部通过：四指流体收缩→张开→再收缩、同方向不重复、2/3/5 指不触发、小幅抖动/平移/旋转不触发、慢速停留不触发、抬起后可重新触发、冷却与时钟回退处理等。
-  - release 构建的 `Info.plist` 已合并 `NSAccessibilityUsageDescription`；release 应用设置页正确显示「尚未授予辅助功能权限」并给出「授权辅助功能 / 打开系统设置 / 重新检测」；调试构建（从带辅助功能权限的开发环境启动，`AXIsProcessTrusted()=true`）设置页显示「运行中 · 1 个触控板设备」。
-  - **0.2.1 对“四指收缩和打开都有默认动作、看不到 UniLaunch”的诊断**：当时 `pgrep` 无 UniLaunch 进程（`state.json` 最后修改为 12-22 20:29，之后未启动过应用）；TCC 数据库 `kTCCServiceAccessibility|com.unilaunch.desktop|0`（未授权）；系统默认 `TrackpadFourFingerPinchGesture=2`、`TrackpadFiveFingerPinchGesture=2`，TrackpadExtension 本地化字符串确认「捏拢拇指和其他三指 → App」「张开拇指和其他三指 → 显示桌面」。三项叠加导致默认动作照常执行、UniLaunch 既不运行也未被授权。
-  - 0.2.1 修复：① 启动时未授权自动触发一次系统辅助功能授权提示；② 启动时检测系统默认四指手势冲突并 Toast/设置页警告；③ 设置页提供「关闭系统默认并接管四指手势」与「恢复系统默认」（快照备份 + trackpad/Dock defaults + `NXOpenEventStatus` 内核即时生效 + 重启 Dock）；④ 关闭 UniLaunch 手势开关时自动恢复系统默认。`NXOpenEventStatus` 句柄在本机探测可用（非零 `handle`）；系统手势管理新增 3 项单测（30/30 通过）。
-  - **仍未由自动化验证**：物理四指手势的真人验收、以及诊断时因屏幕锁定未能用 CUA 实际点击「接管 / 恢复」按钮（接管逻辑的 defaults 读写路径与恢复实现已通过编译与单测；备份解析/冲突判断/`NXOpenEventStatus` 可用性已单独验证）。用户解锁后按 §4.2.1 点击并验收。
+- **触控板手势（0.2.2 自动屏蔽系统默认手势）**：
+  - 0.2.0 链路：`dlopen` 私有框架成功，`MTDeviceCreateList` 枚举 1 个触控板设备；调试构建带 `UNILAUNCH_GESTURE_DEBUG=1` 持续收到真实原始帧 12,000+ 帧（只输出帧数/触点数/方向，不含坐标）；四指状态机 13 项单测通过。
+  - 0.2.1 诊断：用户已授权（TCC `auth_value=2`）且应用运行中，但当时未点击接管，系统 `TrackpadFourFingerPinchGesture` / `TrackpadFiveFingerPinchGesture` 仍为 2，导致系统「App / 显示桌面」与 UniLaunch 同时触发。
+  - **0.2.2 自动接管实测**：启动 0.2.2 release 前两套触控板域均为 `2 / 2`；启动后自动变为 `0 / 0`，`com.apple.dock` 的 `showDesktopGestureEnabled=0`、`showLaunchpadGestureEnabled=0`，并生成 `gesture_system_backup.json`（快照记录原始 2 与原本不存在的 `null`）；TCC 保持 `auth_value=2`，应用进程运行、窗口在屏。无需用户额外点击。
+  - **0.2.2 恢复实测**：将 `state.json` 的 `gestureEnabled` 置为 `false` 后重启应用 → 两套触控板域恢复为 `2 / 2`，Dock 两个门控键被删除（原本不存在），备份文件自动删除；再置回 `true` 重启 → 再次自动变为 `0 / 0` 并重建备份，应用保持运行。
+  - **张开隐藏已按需求停用**：`PinchOut` 仍由状态机识别，但 `ENABLE_PINCH_OUT_HIDE=false`，不执行隐藏。
+  - **打开/切换应用**：实测 `open Calculator → open TextEdit → open /System/Applications/Calculator.app`，前台应用依次为 Calculator、TextEdit、Calculator；与 `launch_app` 使用的 `open <path>` 行为一致。
+  - **点击空白隐藏**：E2E 通过浏览器预览事件验证点击 `.stage` 空白区会调用 `hideWindow`（隐藏计数 +1），点击应用图块不会误触发（计数不变）；`hide_window` 命令路径已在 0.1.0 启动应用后自动隐藏的实测中使用过。真实 Tauri 窗口上的空白点击手感仍建议用户顺手确认。
+  - **仍需用户亲手验收**：物理四指收缩手势是否只唤出 UniLaunch（系统默认动作已被实测关闭，但原始触点无法脚本合成）；以及 8 列以上、8 行以上的实际窗口观感。
+- **布局设置（0.2.2）**：
+  - `computeLayout` 新增独立 `rows` 选项；自动模式保持原有行为（1440×900 自动为 8×6、默认每行 8 个、最多 8×8）；手动每行 4–16、每列 3–12，超过默认密度时按 1px 步进寻找能同时容纳行列的最大图标（下限 36px），仍放不下则夹紧到可容纳行列数。
+  - Vitest 共 46 项（新增 5 项布局与设置用例：12 列自动缩图标、最小窗口 8 列、手动 8 行、2056×1215 下 12×8 密集网格、极端请求夹紧、行 3–12 与列 4–16 校验）；E2E 实测步进器自动 8 → 5 → 自动 → 10（图标自动缩小）→ 自动 → 8 行 → 自动。
 
 ### 5.3 未验证 / 已知限制
 
@@ -308,9 +322,10 @@ E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启�
 - **应用图标提取依赖 macOS 自带命令**（`sips` / `osascript` JXA）；若系统策略禁用 JXA 或缓存目录不可写，对应应用回退为字母块，不影响启动。
 - **无 Launchpad 系统数据库导入、无系统 Dock 集成、无自动更新、无签名公证**；发布到其他 Mac 需处理 Gatekeeper。
 - 全局热键 `Option+Space` 在部分输入法/键盘布局下可能被占用，此时设置中会提示未注册并可切换预设；macOS 上未使用 F4 等需要额外系统权限的能力。
-- **触控板手势的未验证项**：四指收缩/张开的**真人手势**尚未在自动化中验收（无法脚本合成 MultitouchSupport 原始触点）；仅使用内置触控板（1 个设备）验证了原始帧链路，外接 Magic Trackpad、睡眠唤醒后的自动重启、全屏应用/多桌面空间切换未逐项实测。手势识别阈值（收缩 ≤ 72% / 张开 ≥ 138% / 窗口 700ms）为首版参数，可能需要按实机手感微调。
-- **系统默认手势接管**：会写入两个触控板偏好域与 Dock 偏好并重启 Dock，属于系统级改动，只在用户点击按钮或关闭本应用手势开关时执行；备份文件 `gesture_system_backup.json` 用于精确恢复。接管期间如果卸载应用或删除备份文件，系统默认手势将保持关闭，需要先在应用内点击「恢复系统默认」或在「系统设置 → 触控板 → 更多手势」重新打开。系统若在后续版本更改手势偏好键名，冲突检测/接管可能失效，此时按设置卡片中的「打开触控板设置」手动关闭即可。
-- **应用必须保持运行**：四指手势依赖 UniLaunch 常驻（窗口隐藏到托盘仍有效）；退出应用或重启电脑后需重新打开 UniLaunch 才能响应手势。本版本未包含登录时自动启动。
+- **触控板手势的未验证项**：物理四指收缩手势唤起 UniLaunch 仍需用户亲手验收（原始 `MultitouchSupport` 触点无法用脚本合成）；自动屏蔽系统默认手势已在本机实测（偏好从 2/2 变 0/0、Dock 门控关闭、备份生成与关闭开关后的精确恢复），但系统是否彻底不再响应四指捏合/张开需要用户实际操作确认。**四指张开隐藏按要求暂未启用**。仅使用内置触控板（1 个设备）验证原始帧链路，外接 Magic Trackpad、睡眠唤醒自动重启、全屏/多桌面空间切换未实测；阈值（收缩 ≤72% / 窗口 700ms）为初始值，需按真实手感微调。
+- **系统默认手势自动接管**：四指手势开启期间应用会自动写入两个触控板偏好域与 Dock 偏好、调用私有 `NXOpenEventStatus` 并重启 Dock（`killall Dock`），并生成快照 `gesture_system_backup.json`；关闭手势开关或点击「恢复系统默认」会按快照还原。若接管期间卸载应用并删除备份/配置，系统默认四指手势会保持关闭，需要到「系统设置 → 触控板 → 更多手势」手动重新开启。系统若在后续版本更改手势偏好键名或私有内核接口，自动接管可能失效，此时会显示冲突警告卡片，可点「打开触控板设置」手动关闭。
+- **空白点击隐藏**：已在 E2E 验证点击空白会调用隐藏窗口、点击图块不会；真实 Tauri 窗口中的点击空白隐藏未由人工再次验收（`hide_window` 路径此前已用于启动应用后自动隐藏）。点击顶栏空白或底栏空白不触发隐藏，仅主体内容区空白与滚动区域空白触发。
+- **应用必须保持运行**：四指手势依赖 UniLaunch 常驻（窗口隐藏到托盘仍有效）；退出应用或重启电脑后需重新打开 UniLaunch 才能响应手势。本版本未包含登录时自动启动。若应用退出时系统默认手势仍处于接管状态（备份存在），需在本应用内恢复后再卸载，或手动到系统设置重新开启。
 - **触控板手势的系统风险**：依赖私有 `MultitouchSupport.framework`，不可上架 Mac App Store；macOS 未来版本（例如 27.3 beta 已有社区报告第三方 App 读取内置触控板异常）若变更框架或 TCC 策略，手势可能失效。失效时热键/托盘仍可用，设置页会显示不支持或未运行。
 - **辅助功能授权**：ad-hoc 签名重新构建/替换 `.app` 后需要重新授权；当前未验证 macOS 27.3+ 的「设备控制与数据访问」新授权面板的实际行为（说明文案已按 LaunchOS 官方 FAQ 提示）。
 
@@ -320,12 +335,13 @@ E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启�
 
 - **品牌资产**：`assets/icon.svg` 为手写矢量；生成 `assets/icon-1024.png` 后执行 `npx tauri icon assets/icon-1024.png -o src-tauri/icons` 可重生成全平台图标。
 - **改设置结构**：在 `src/lib/types.ts` / `defaults.ts` 加字段，并在 `settings.ts` 的 `mergeSettings` 中做类型校验与上限保护；后端 `state.rs` 无需改动。
-- **改布局规则**：只改 `src/lib/layout.ts`，`layout.test.ts` 用 1102×717、1440×900、960×640、2560×1440 等视口锁定行为，并与 CSS 变量 `--cols / --icon-size / --cell-w / --col-gap / --row-gap` 同步。
+- **改布局规则**：只改 `src/lib/layout.ts`，`layout.test.ts` 用 1102×717、1440×900、960×640、2560×1440、2056×1215 等视口锁定自动布局与手动行列密度（每行 4–16、每列 3–12，图标缩放下限 36px）；CSS 变量 `--cols / --icon-size / --cell-w / --col-gap / --row-gap` 与返回的 `LayoutMetrics` 保持一致。设置抽屉使用步进器（`aria-label` 为「增加/减少每行应用数」「增加/减少每列应用数」）。
 - **配色门禁**：`~/.config/opencode/skills/frontend-design-kit/scripts/color-check.sh src/styles.css` 给出令牌报告。注意其中 `--segment-active-bg/--segment-active-text` 的跨主题配对告警是工具按同名令牌配对的假阳性——两种主题的真实组合已用 `palette-axi contrast` 单独验算（14.56:1 与 13.77:1）。
 - **浏览器端 E2E 需要网络隔离时**：`npm run test:e2e` 只访问 `127.0.0.1:1420` 的 Vite dev server，Chrome 以 `--headless` 启动，测试结束自动停止服务。
 - **调触控板手势**：
   - 纯算法在 `src-tauri/src/gesture/pinch.rs`，改阈值/时间窗只需改 `PinchConfig::default()` 并补/改单测，不需要碰 C 桥接。
   - 原生桥接在 `src-tauri/src/gesture/macos/bridge.c` 与 `macos.rs`；`MTTouch` 兼容布局参考了 MIT 项目 Glide / OpenMultitouchSupport（见 `THIRD_PARTY_NOTICES.md`），升级 macOS 后如手势失效先看 `gesture_status` 的 `supported / lastError`。
-  - 系统默认手势冲突处理在 `src-tauri/src/gesture/system_gestures.rs`：只在用户点击接管时写入偏好并重启 Dock，原始值保存在 `<app_config_dir>/gesture_system_backup.json`；恢复时按快照写回或删除原本不存在的键。
+  - 系统默认手势冲突处理在 `src-tauri/src/gesture/system_gestures.rs`：开启四指手势时自动接管（默认开启或重新打开开关时），写入偏好并重启 Dock，原始值保存在 `<app_config_dir>/gesture_system_backup.json`；恢复时按快照写回或删除原本不存在的键。若需临时让系统默认手势与 UniLaunch 并存，可在设置里点「恢复系统默认」（下次重新打开手势开关或重启应用仍会自动接管）。
+  - 张开隐藏开关在 `macos.rs` 的 `ENABLE_PINCH_OUT_HIDE`（当前 `false`）；改为 `true` 即可启用 `PinchOut → hide_main_window`，状态机无需改动。
   - 调参时运行 `UNILAUNCH_GESTURE_DEBUG=1 ./src-tauri/target/debug/unilaunch`（或 release 可执行文件）可看帧计数与方向事件；调试输出不含触点坐标。
 - **核心代码纪律**：无 `as any` / `@ts-ignore` / `@ts-expect-error` / `eslint-disable` / 空 catch；错误均带上下文提示；所有用户可见文案为中文。

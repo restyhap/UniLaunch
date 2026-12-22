@@ -42,8 +42,10 @@ export interface Settings {
   backgroundBlur: number;
   iconSize: IconSize;
   showLabels: boolean;
-  /** 每行应用数；'auto' 由窗口宽度决定。 */
+  /** 每行应用数；'auto' 由窗口宽度决定（默认最多 8 个）。 */
   columns: number | 'auto';
+  /** 每列应用数（即每页行数）；'auto' 由窗口高度决定（默认最多 8 行）。 */
+  rows: number | 'auto';
   grouping: GroupingMode;
   sortBy: SortMode;
   globalHotkey: string;
