@@ -95,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sortBy: 'default',
   globalHotkey: 'Alt+Space',
   hideOnLaunch: true,
+  gestureEnabled: true,
   customOrder: [],
   hidden: [],
   renamed: {},

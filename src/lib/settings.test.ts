@@ -34,6 +34,7 @@ describe('mergeSettings', () => {
         sortBy: 'recent',
         globalHotkey: 'Ctrl+Shift+Space',
         hideOnLaunch: false,
+        gestureEnabled: false,
         customOrder: ['a', 'b', 'a'],
         hidden: ['c', 'c', 42],
         renamed: { a: '  Alpha  ', bad: 5, empty: '   ' },
@@ -56,11 +57,20 @@ describe('mergeSettings', () => {
       sortBy: 'recent',
       globalHotkey: 'Ctrl+Shift+Space',
       hideOnLaunch: false,
+      gestureEnabled: false,
       customOrder: ['a', 'b'],
       hidden: ['c'],
       renamed: { a: 'Alpha' },
       usage: { a: { count: 3, lastUsedAt: 1234 } },
     });
+  });
+
+  it('defaults the trackpad gesture flag to enabled and rejects non-booleans', () => {
+    expect(mergeSettings({}).gestureEnabled).toBe(true);
+    expect(mergeSettings({ gestureEnabled: false }).gestureEnabled).toBe(false);
+    expect(mergeSettings({ gestureEnabled: true }).gestureEnabled).toBe(true);
+    expect(mergeSettings({ gestureEnabled: 'no' }).gestureEnabled).toBe(true);
+    expect(mergeSettings({ gestureEnabled: 0 }).gestureEnabled).toBe(true);
   });
 
   it('accepts a bare settings object for forward compatibility', () => {

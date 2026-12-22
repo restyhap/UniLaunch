@@ -125,6 +125,8 @@ select:focus-visible {
   --danger: #ffaaaa;
   --toast-success: #86efac;
   --toast-info: #a9c1ff;
+  --status-ok: #86efac;
+  --status-warn: #fcd34d;
   --segment-active-bg: rgba(255, 255, 255, 0.92);
   --segment-active-text: #101a35;
   --switch-off: rgba(255, 255, 255, 0.2);
@@ -160,6 +162,8 @@ select:focus-visible {
   --danger: #b42318;
   --toast-success: #15803d;
   --toast-info: #1f49e6;
+  --status-ok: #15803d;
+  --status-warn: #b45309;
   --segment-active-bg: #1b2949;
   --segment-active-text: #f8faff;
   --switch-off: rgba(16, 26, 53, 0.2);
@@ -1661,6 +1665,80 @@ select:focus-visible {
 
 .wp-option.is-active .wp-label {
   color: var(--text);
+}
+
+.gesture-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--divider);
+}
+
+.gesture-status-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.gesture-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gesture-status-title {
+  font-weight: 650;
+}
+
+.gesture-status-detail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.gesture-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  box-shadow: 0 0 0 4px var(--surface-hover);
+}
+
+.gesture-dot.is-ok {
+  background: var(--status-ok);
+}
+
+.gesture-dot.is-warn {
+  background: var(--status-warn);
+}
+
+.gesture-dot.is-bad {
+  background: var(--danger);
+}
+
+.gesture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gesture-actions .btn {
+  height: 34px;
+}
+
+.gesture-help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-muted);
 }
 
 .app-stats {

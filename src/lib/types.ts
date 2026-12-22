@@ -48,6 +48,8 @@ export interface Settings {
   sortBy: SortMode;
   globalHotkey: string;
   hideOnLaunch: boolean;
+  /** 是否启用全局四指捏合手势（macOS：收缩显示、张开隐藏）。 */
+  gestureEnabled: boolean;
   /** 整理模式拖出的直接应用顺序。 */
   customOrder: string[];
   /** 用户在 UniLaunch 中隐藏的应用 id。 */
@@ -71,6 +73,19 @@ export interface RuntimeInfo {
   cacheDir: string;
   hotkey: string | null;
   defaultHotkey: string;
+}
+
+export type GesturePermission = 'granted' | 'denied' | 'unavailable';
+
+/** 后端返回的 macOS 全局触控板手势状态。 */
+export interface GestureStatus {
+  supported: boolean;
+  enabled: boolean;
+  permission: GesturePermission;
+  running: boolean;
+  devices: number;
+  framesSeen: number;
+  lastError: string | null;
 }
 
 export interface ToastAction {

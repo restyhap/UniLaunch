@@ -3,6 +3,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactW
 import { Check, ChevronLeft, Pencil, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
 import {
   formatError,
+  getGestureStatus,
   getRuntimeInfo,
   hideWindow,
   isTauriRuntime,
@@ -11,9 +12,12 @@ import {
   loadPersistedState,
   onRescanRequested,
   openConfigDir,
+  openGestureSettings,
   quitApp,
+  requestGesturePermission,
   revealApp,
   savePersistedState,
+  setGestureEnabled,
   setGlobalHotkey,
 } from './lib/api';
 import { buildCatalogView, displayName, searchCatalog } from './lib/catalog';
@@ -23,7 +27,7 @@ import { formatHotkey, modifierKeyLabel } from './lib/format';
 import { computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
-import type { AppEntry, RuntimeInfo, Settings, ToastMessage } from './lib/types';
+import type { AppEntry, GestureStatus, RuntimeInfo, Settings, ToastMessage } from './lib/types';
 import { useToasts } from './hooks/useToasts';
 import { BootScreen } from './components/BootScreen';
 import { BrandMark } from './components/BrandMark';
@@ -103,6 +107,7 @@ export default function App() {
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
   const [scanning, setScanning] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [gestureStatus, setGestureStatus] = useState<GestureStatus | null>(null);
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -132,11 +137,28 @@ export default function App() {
   const scanningRef = useRef(false);
   const launchBusyRef = useRef(false);
   const saveErrorShownRef = useRef(false);
+  const gestureEnabledRef = useRef(true);
+  const gestureNoticeRef = useRef(false);
   const wheelRef = useRef({ accum: 0, lastNav: 0 });
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
     async () => undefined,
   );
+  gestureEnabledRef.current = settings.gestureEnabled;
+
+  const refreshGestureStatus = useCallback(async (): Promise<GestureStatus | null> => {
+    if (!isTauriRuntime()) {
+      return null;
+    }
+    try {
+      const status = await getGestureStatus();
+      setGestureStatus(status);
+      return status;
+    } catch (error) {
+      console.warn('读取触控板手势状态失败', error);
+      return null;
+    }
+  }, []);
 
   // ---------------------------------------------------------------------------
   // 启动：读取设置 / 运行信息 / 首次扫描
@@ -242,6 +264,52 @@ export default function App() {
       void target({ force: true, announce: true });
     });
   }, []);
+
+  // macOS 触控板手势：启动后读取一次状态；未授权时提醒一次（不主动弹系统授权框）。
+  useEffect(() => {
+    if (!hydrated || platform !== 'macos' || !isTauriRuntime()) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const status = await refreshGestureStatus();
+      if (cancelled || status === null) {
+        return;
+      }
+      if (
+        gestureEnabledRef.current &&
+        status.supported &&
+        status.permission !== 'granted' &&
+        !gestureNoticeRef.current
+      ) {
+        gestureNoticeRef.current = true;
+        pushToast({
+          tone: 'info',
+          message: '四指手势尚未获得辅助功能权限',
+          durationMs: 6000,
+          action: {
+            label: '去设置',
+            onClick: () => setSettingsOpen(true),
+          },
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, platform, refreshGestureStatus, pushToast]);
+
+  // 设置抽屉打开期间轮询手势状态，用户从系统设置授权回来后会即时看到变化。
+  useEffect(() => {
+    if (!settingsOpen || platform !== 'macos' || !isTauriRuntime()) {
+      return;
+    }
+    void refreshGestureStatus();
+    const timer = window.setInterval(() => {
+      void refreshGestureStatus();
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [settingsOpen, platform, refreshGestureStatus]);
 
   // 视口尺寸（驱动网格行列与分页容量）。
   useEffect(() => {
@@ -600,6 +668,80 @@ export default function App() {
       await openConfigDir();
     } catch (error) {
       pushToast({ tone: 'error', message: `无法打开配置目录：${formatError(error)}` });
+    }
+  }
+
+  async function handleGestureToggle(enabled: boolean): Promise<void> {
+    setSettings((previous) => ({ ...previous, gestureEnabled: enabled }));
+    try {
+      const status = await setGestureEnabled(enabled);
+      setGestureStatus(status);
+      if (enabled) {
+        if (!status.supported) {
+          pushToast({ tone: 'error', message: '当前系统不支持触控板手势监听' });
+        } else if (!status.running) {
+          pushToast({ tone: 'error', message: `四指手势未启动：${status.lastError ?? '监听启动失败'}` });
+        } else if (status.permission === 'granted') {
+          pushToast({ tone: 'success', message: '四指手势已开启：收缩显示，张开隐藏' });
+        } else {
+          pushToast({
+            tone: 'info',
+            message: '四指手势已开启；还需授予辅助功能权限才能可靠读取触控板',
+          });
+        }
+      }
+    } catch (error) {
+      setSettings((previous) => ({ ...previous, gestureEnabled: !enabled }));
+      pushToast({ tone: 'error', message: `切换四指手势失败：${formatError(error)}` });
+    }
+  }
+
+  async function handleGestureRequestPermission(): Promise<void> {
+    try {
+      const status = await requestGesturePermission();
+      setGestureStatus(status);
+      if (status.permission === 'granted') {
+        pushToast({ tone: 'success', message: '已获得辅助功能权限' });
+      } else {
+        pushToast({
+          tone: 'info',
+          message: '请在系统设置中打开 UniLaunch 的辅助功能开关，再点「重新检测」',
+          durationMs: 5600,
+        });
+      }
+    } catch (error) {
+      pushToast({ tone: 'error', message: `请求辅助功能权限失败：${formatError(error)}` });
+    }
+  }
+
+  async function handleGestureRefresh(): Promise<void> {
+    try {
+      if (!gestureEnabledRef.current) {
+        const status = await getGestureStatus();
+        setGestureStatus(status);
+        pushToast({ tone: 'info', message: '四指手势当前已关闭' });
+        return;
+      }
+      // 重新检测时重走一次启停，确保授权后设备回调重新注册。
+      const status = await setGestureEnabled(true);
+      setGestureStatus(status);
+      if (status.permission === 'granted' && status.running) {
+        pushToast({ tone: 'success', message: `触控板监听运行中（${status.devices} 个设备）` });
+      } else if (status.permission !== 'granted') {
+        pushToast({ tone: 'info', message: '仍未获得辅助功能权限' });
+      } else {
+        pushToast({ tone: 'error', message: status.lastError ?? '触控板监听尚未运行' });
+      }
+    } catch (error) {
+      pushToast({ tone: 'error', message: `重新检测触控板手势失败：${formatError(error)}` });
+    }
+  }
+
+  async function handleGestureOpenSettings(): Promise<void> {
+    try {
+      await openGestureSettings();
+    } catch (error) {
+      pushToast({ tone: 'error', message: `无法打开系统设置：${formatError(error)}` });
     }
   }
 
@@ -1175,6 +1317,19 @@ export default function App() {
                 void handleQuit();
               }}
               onClose={() => setSettingsOpen(false)}
+              gestureStatus={gestureStatus}
+              onGestureToggle={(enabled) => {
+                void handleGestureToggle(enabled);
+              }}
+              onGestureRequestPermission={() => {
+                void handleGestureRequestPermission();
+              }}
+              onGestureOpenSettings={() => {
+                void handleGestureOpenSettings();
+              }}
+              onGestureRefresh={() => {
+                void handleGestureRefresh();
+              }}
             />
           ) : null}
 

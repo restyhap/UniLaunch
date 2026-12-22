@@ -1,4 +1,5 @@
 mod apps;
+mod gesture;
 mod state;
 
 use serde::Serialize;
@@ -169,6 +170,26 @@ fn open_config_dir(state: State<'_, AppState>) -> Result<(), String> {
     open_in_file_manager(&state.config_dir)
 }
 
+#[tauri::command]
+fn gesture_status() -> gesture::GestureStatus {
+    gesture::status()
+}
+
+#[tauri::command]
+fn set_gesture_enabled(app: AppHandle, enabled: bool) -> Result<gesture::GestureStatus, String> {
+    gesture::set_enabled(&app, enabled)
+}
+
+#[tauri::command]
+fn request_gesture_permission() -> Result<gesture::GestureStatus, String> {
+    gesture::request_permission()
+}
+
+#[tauri::command]
+fn open_gesture_settings() -> Result<(), String> {
+    gesture::open_privacy_settings()
+}
+
 fn open_in_file_manager(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = {
@@ -199,10 +220,16 @@ fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("无法打开目录：{err}"))
 }
 
-fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
+    }
+}
+
+pub(crate) fn hide_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
     }
 }
 
@@ -329,7 +356,11 @@ pub fn run() {
             hide_window,
             show_window,
             quit_app,
-            open_config_dir
+            open_config_dir,
+            gesture_status,
+            set_gesture_enabled,
+            request_gesture_permission,
+            open_gesture_settings
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -343,6 +374,7 @@ pub fn run() {
                 .unwrap_or_else(|_| config_dir.join("cache"));
             let _ = std::fs::create_dir_all(&config_dir);
             let _ = std::fs::create_dir_all(&cache_dir);
+            let gesture_enabled = state::saved_gesture_enabled(&config_dir);
 
             app.manage(AppState {
                 catalog: Arc::new(Mutex::new(None)),
@@ -352,6 +384,7 @@ pub fn run() {
             });
 
             register_startup_hotkey(&handle);
+            gesture::initialize(handle.clone(), gesture_enabled);
             setup_tray(app)?;
             #[cfg(target_os = "macos")]
             install_app_menu(&handle)?;

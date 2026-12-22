@@ -12,7 +12,16 @@ import {
 } from '../lib/defaults';
 import { formatHotkey, modifierKeyLabel, platformLabel } from '../lib/format';
 import type { LayoutMetrics } from '../lib/layout';
-import type { AppEntry, GroupingMode, IconSize, RuntimeInfo, Settings, SortMode, ThemeMode } from '../lib/types';
+import type {
+  AppEntry,
+  GestureStatus,
+  GroupingMode,
+  IconSize,
+  RuntimeInfo,
+  Settings,
+  SortMode,
+  ThemeMode,
+} from '../lib/types';
 import { AppGlyph } from './AppGlyph';
 import { BrandMark } from './BrandMark';
 
@@ -28,6 +37,11 @@ interface SettingsDrawerProps {
   onOpenConfigDir: () => void;
   onQuit: () => void;
   onClose: () => void;
+  gestureStatus: GestureStatus | null;
+  onGestureToggle: (enabled: boolean) => void;
+  onGestureRequestPermission: () => void;
+  onGestureOpenSettings: () => void;
+  onGestureRefresh: () => void;
 }
 
 type RangeStyle = CSSProperties & Record<`--${string}`, string | number>;
@@ -123,6 +137,11 @@ export function SettingsDrawer({
   onOpenConfigDir,
   onQuit,
   onClose,
+  gestureStatus,
+  onGestureToggle,
+  onGestureRequestPermission,
+  onGestureOpenSettings,
+  onGestureRefresh,
 }: SettingsDrawerProps) {
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -131,6 +150,40 @@ export function SettingsDrawer({
   const activeHotkey = runtime?.hotkey ?? null;
   const grouping = GROUPING_OPTIONS.find((option) => option.value === settings.grouping);
   const isDemo = platform === 'web';
+  const isMacos = platform === 'macos';
+
+  let gestureTone: 'ok' | 'warn' | 'bad' | 'idle' = 'idle';
+  let gestureTitle = '';
+  let gestureDetail = '';
+  if (!settings.gestureEnabled) {
+    gestureTone = 'idle';
+    gestureTitle = '已关闭';
+    gestureDetail = '开启后可在任意界面与桌面使用四指手势。';
+  } else if (gestureStatus === null) {
+    gestureTone = 'idle';
+    gestureTitle = '正在检测监听状态…';
+  } else if (!gestureStatus.supported) {
+    gestureTone = 'bad';
+    gestureTitle = '当前系统不支持';
+    gestureDetail = gestureStatus.lastError ?? '未找到触控板多点触控接口。';
+  } else if (gestureStatus.permission !== 'granted') {
+    gestureTone = 'warn';
+    gestureTitle = '尚未授予辅助功能权限';
+    gestureDetail = gestureStatus.running
+      ? '监听已启动，但 macOS 可能拦截原始触控板数据；请授权辅助功能后重试。'
+      : 'macOS 需要辅助功能权限才能可靠读取触控板手势。';
+  } else if (gestureStatus.running) {
+    gestureTone = 'ok';
+    gestureTitle = `运行中 · ${gestureStatus.devices} 个触控板设备`;
+    gestureDetail =
+      gestureStatus.framesSeen > 0
+        ? `已收到 ${gestureStatus.framesSeen} 帧触控板数据；在任意界面四指收缩显示、张开隐藏。`
+        : '等待第一次触控板输入；在任意界面四指收缩显示、张开隐藏。';
+  } else {
+    gestureTone = 'bad';
+    gestureTitle = '监听未运行';
+    gestureDetail = gestureStatus.lastError ?? '触控板监听启动失败，可尝试重新检测或重启应用。';
+  }
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -460,6 +513,56 @@ export function SettingsDrawer({
               />
             </div>
           </section>
+
+          {isMacos ? (
+            <section className="settings-section" aria-labelledby="sec-gesture">
+              <h3 id="sec-gesture" className="section-label">
+                触控板手势
+              </h3>
+              <div className="setting-item is-inline">
+                <div className="setting-meta">
+                  <span className="setting-name">四指捏合手势</span>
+                  <span className="setting-hint">四指收缩显示 UniLaunch，四指张开隐藏；所有界面与桌面均生效</span>
+                </div>
+                <Switch
+                  label="四指捏合手势"
+                  checked={settings.gestureEnabled}
+                  onChange={onGestureToggle}
+                />
+              </div>
+              <div className="gesture-card" role="status" aria-live="polite">
+                <div className="gesture-status-line">
+                  <span className={`gesture-dot is-${gestureTone}`} aria-hidden="true" />
+                  <span className="gesture-status-text">
+                    <span className="gesture-status-title">{gestureTitle}</span>
+                    {gestureDetail.length > 0 ? (
+                      <span className="gesture-status-detail">{gestureDetail}</span>
+                    ) : null}
+                  </span>
+                </div>
+                <div className="gesture-actions">
+                  {gestureStatus && gestureStatus.supported && gestureStatus.permission !== 'granted' ? (
+                    <button type="button" className="btn btn-primary" onClick={onGestureRequestPermission}>
+                      授权辅助功能
+                    </button>
+                  ) : null}
+                  {gestureStatus && gestureStatus.supported && gestureStatus.permission !== 'granted' ? (
+                    <button type="button" className="btn btn-ghost" onClick={onGestureOpenSettings}>
+                      打开系统设置
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn btn-ghost" onClick={onGestureRefresh}>
+                    <RefreshCw size={14} aria-hidden="true" />
+                    重新检测
+                  </button>
+                </div>
+              </div>
+              <p className="gesture-help">
+                首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中打开 UniLaunch（macOS 27.3
+                及以后版本显示为「设备控制与数据访问」）。更新或重装安装包后，系统可能要求重新授权。
+              </p>
+            </section>
+          ) : null}
 
           <section className="settings-section" aria-labelledby="sec-apps">
             <h3 id="sec-apps" className="section-label">

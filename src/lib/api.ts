@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEMO_APPS } from './demo';
-import type { PersistedState, RuntimeInfo, ScanResult } from './types';
+import type { GestureStatus, PersistedState, RuntimeInfo, ScanResult } from './types';
 
 const PREVIEW_STATE_KEY = 'unilaunch.preview.state.v1';
 
@@ -85,13 +85,54 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.1.0',
+    version: '0.2.0',
     platform: 'web',
     arch: 'web',
     configDir: '浏览器 localStorage（演示）',
     cacheDir: '—',
     hotkey: 'Alt+Space',
     defaultHotkey: 'Alt+Space',
+  };
+}
+
+export async function getGestureStatus(): Promise<GestureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<GestureStatus>('gesture_status');
+  }
+  return unsupportedGestureStatus();
+}
+
+export async function setGestureEnabled(enabled: boolean): Promise<GestureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<GestureStatus>('set_gesture_enabled', { enabled });
+  }
+  return unsupportedGestureStatus();
+}
+
+export async function requestGesturePermission(): Promise<GestureStatus> {
+  if (isTauriRuntime()) {
+    return invoke<GestureStatus>('request_gesture_permission');
+  }
+  return unsupportedGestureStatus();
+}
+
+export async function openGestureSettings(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('open_gesture_settings');
+    return;
+  }
+  throw new Error('浏览器演示模式不支持打开系统设置');
+}
+
+function unsupportedGestureStatus(): GestureStatus {
+  return {
+    supported: false,
+    enabled: false,
+    permission: 'unavailable',
+    running: false,
+    devices: 0,
+    framesSeen: 0,
+    lastError: null,
   };
 }
 

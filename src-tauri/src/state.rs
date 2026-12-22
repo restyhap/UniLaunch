@@ -73,6 +73,18 @@ pub fn saved_hotkey(config_dir: &Path) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
+/// 启动时读取四指手势开关；旧配置缺少该字段或配置损坏时默认开启。
+pub fn saved_gesture_enabled(config_dir: &Path) -> bool {
+    let Some(value) = load(config_dir).ok().flatten() else {
+        return true;
+    };
+    value
+        .get("settings")
+        .and_then(|settings| settings.get("gestureEnabled"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +127,32 @@ mod tests {
         fs::write(state_path(&dir), b"{not-json").expect("write");
         assert!(load(&dir).is_err());
         assert!(saved_hotkey(&dir).is_none());
+        assert!(saved_gesture_enabled(&dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gesture_flag_defaults_to_enabled_and_reads_saved_value() {
+        let dir = temp_dir("gesture");
+        assert!(saved_gesture_enabled(&dir));
+        save(
+            &dir,
+            &json!({"version": 1, "settings": {"globalHotkey": "Alt+Space"}}),
+        )
+        .expect("save");
+        assert!(saved_gesture_enabled(&dir));
+        save(
+            &dir,
+            &json!({"version": 1, "settings": {"gestureEnabled": false}}),
+        )
+        .expect("save");
+        assert!(!saved_gesture_enabled(&dir));
+        save(
+            &dir,
+            &json!({"version": 1, "settings": {"gestureEnabled": true}}),
+        )
+        .expect("save");
+        assert!(saved_gesture_enabled(&dir));
         let _ = fs::remove_dir_all(&dir);
     }
 }

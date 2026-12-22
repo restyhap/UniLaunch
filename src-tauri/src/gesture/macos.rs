@@ -1,0 +1,328 @@
+//! macOS 全局触控板手势监听。
+//!
+//! 通过 C 桥接层（`bridge.c`）使用 `dlopen` 调用私有
+//! `MultitouchSupport.framework`，读取原始触点流；本模块负责：
+//! - 把原始帧送给纯 Rust 的 `PinchDetector`；
+//! - 在 `PinchIn` / `PinchOut` 时切回主线程显示 / 隐藏主窗口；
+//! - 启动 / 停止监听、辅助功能权限检测与请求、睡眠唤醒后的健康恢复；
+//! - 向上层返回 `GestureStatus`。
+
+use super::pinch::{GestureDirection, PinchDetector, TouchPoint};
+use super::GestureStatus;
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::process::Command;
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::thread;
+use std::time::Duration;
+use tauri::AppHandle;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawTouch {
+    x: f32,
+    y: f32,
+}
+
+type FrameCallback = extern "C" fn(
+    context: *mut c_void,
+    device_id: u64,
+    timestamp: f64,
+    touches: *const RawTouch,
+    count: i32,
+);
+
+extern "C" {
+    fn ul_gesture_available() -> i32;
+    fn ul_gesture_start(callback: FrameCallback, context: *mut c_void) -> i32;
+    fn ul_gesture_stop();
+    fn ul_gesture_running() -> i32;
+    fn ul_gesture_device_count() -> i32;
+    fn ul_gesture_permission_status() -> i32;
+    fn ul_gesture_request_permission() -> i32;
+}
+
+const MAX_TOUCHES: usize = 32;
+
+struct RuntimeState {
+    app: Option<AppHandle>,
+    enabled: bool,
+    started: bool,
+    detectors: HashMap<u64, PinchDetector>,
+    frames_seen: u64,
+    last_error: Option<String>,
+}
+
+static RUNTIME: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
+static DEBUG: OnceLock<bool> = OnceLock::new();
+
+fn debug_enabled() -> bool {
+    *DEBUG.get_or_init(|| {
+        std::env::var("UNILAUNCH_GESTURE_DEBUG")
+            .map(|value| value == "1")
+            .unwrap_or(false)
+    })
+}
+/// 串行化 start / stop / 健康检查（回调线程永远不拿这把锁）。
+static CONTROL: Mutex<()> = Mutex::new(());
+static HEALTH: OnceLock<()> = OnceLock::new();
+
+fn runtime() -> &'static Mutex<RuntimeState> {
+    RUNTIME.get_or_init(|| {
+        Mutex::new(RuntimeState {
+            app: None,
+            enabled: false,
+            started: false,
+            detectors: HashMap::new(),
+            frames_seen: 0,
+            last_error: None,
+        })
+    })
+}
+
+fn lock_runtime() -> MutexGuard<'static, RuntimeState> {
+    runtime()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn lock_control() -> MutexGuard<'static, ()> {
+    CONTROL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn error_for_code(code: i32) -> String {
+    match code {
+        1 => "触控板监听回调无效".to_string(),
+        2 => "当前系统未提供触控板多点触控框架（MultitouchSupport）".to_string(),
+        3 => "当前系统缺少所需的手势接口符号".to_string(),
+        4 => "未检测到可用的触控板设备".to_string(),
+        5 => "触控板监听启动失败".to_string(),
+        other => format!("触控板监听启动失败（错误码 {other}）"),
+    }
+}
+
+fn dispatch_gesture(app: &AppHandle, direction: GestureDirection) {
+    let app_for_ui = app.clone();
+    let result = app.run_on_main_thread(move || match direction {
+        GestureDirection::PinchIn => crate::show_main_window(&app_for_ui),
+        GestureDirection::PinchOut => crate::hide_main_window(&app_for_ui),
+    });
+    if let Err(err) = result {
+        eprintln!("[unilaunch] 触控板手势事件派发失败：{err}");
+    }
+}
+
+/// 由 C 桥接层在 MultitouchSupport 的回调线程上调用。
+/// 只做坐标拷贝、状态机更新与向主线程派发，不执行任何阻塞 IO。
+extern "C" fn frame_callback(
+    _context: *mut c_void,
+    device_id: u64,
+    timestamp: f64,
+    touches: *const RawTouch,
+    count: i32,
+) {
+    if !(0..=MAX_TOUCHES as i32).contains(&count) || (count > 0 && touches.is_null()) {
+        return;
+    }
+    let raw_slice: &[RawTouch] = if count > 0 {
+        // SAFETY: C 桥接层保证 touches 指向 count 个连续的 ULGestureTouch。
+        unsafe { std::slice::from_raw_parts(touches, count as usize) }
+    } else {
+        &[]
+    };
+    let mut points = [TouchPoint { x: 0.0, y: 0.0 }; MAX_TOUCHES];
+    let mut len = 0_usize;
+    for raw in raw_slice {
+        if len >= MAX_TOUCHES {
+            break;
+        }
+        if raw.x.is_finite() && raw.y.is_finite() {
+            points[len] = TouchPoint { x: raw.x, y: raw.y };
+            len += 1;
+        }
+    }
+
+    let (direction, app) = {
+        let mut state = lock_runtime();
+        if !state.enabled || !state.started {
+            return;
+        }
+        state.frames_seen = state.frames_seen.saturating_add(1);
+        let direction = state
+            .detectors
+            .entry(device_id)
+            .or_default()
+            .on_frame(timestamp, &points[..len]);
+        if debug_enabled()
+            && (direction.is_some() || state.frames_seen <= 5 || state.frames_seen % 300 == 0)
+        {
+            // 只输出帧计数 / 触点数 / 方向，不打印触点坐标等行为数据。
+            eprintln!(
+                "[unilaunch][gesture] frame={} device={} active={} ts={:.3} -> {:?}",
+                state.frames_seen, device_id, len, timestamp, direction
+            );
+        }
+        let app = if direction.is_some() {
+            state.app.clone()
+        } else {
+            None
+        };
+        (direction, app)
+    };
+
+    if let (Some(direction), Some(app)) = (direction, app) {
+        dispatch_gesture(&app, direction);
+    }
+}
+
+/// 启动监听；调用方必须持有 `CONTROL` 锁。
+fn start_listener() -> Result<(), String> {
+    let code = unsafe { ul_gesture_start(frame_callback, std::ptr::null_mut()) };
+    if debug_enabled() || code != 0 {
+        let devices = unsafe { ul_gesture_device_count() };
+        eprintln!("[unilaunch][gesture] ul_gesture_start -> code={code}, devices={devices}");
+    }
+    let mut state = lock_runtime();
+    if code == 0 {
+        state.started = true;
+        state.last_error = None;
+        state.frames_seen = 0;
+        state.detectors.clear();
+        Ok(())
+    } else {
+        state.started = false;
+        let message = error_for_code(code);
+        state.last_error = Some(message.clone());
+        Err(message)
+    }
+}
+
+/// 停止监听；调用方必须持有 `CONTROL` 锁。
+fn stop_listener() {
+    {
+        let mut state = lock_runtime();
+        state.started = false;
+        state.detectors.clear();
+    }
+    // 先改状态再调用 C 停止：即使 stop 期间还有一帧在途，回调也会直接返回。
+    unsafe { ul_gesture_stop() };
+}
+
+/// 定时检查设备是否仍在运行；macOS 睡眠唤醒后旧句柄可能失效，需要重新枚举。
+fn health_loop() {
+    loop {
+        thread::sleep(Duration::from_secs(5));
+        let _control = lock_control();
+        let (enabled, started) = {
+            let state = lock_runtime();
+            (state.enabled, state.started)
+        };
+        if !enabled || !started {
+            continue;
+        }
+        if unsafe { ul_gesture_running() } == 1 {
+            continue;
+        }
+        stop_listener();
+        let _ = start_listener();
+    }
+}
+
+pub fn initialize(app: AppHandle, enabled: bool) {
+    {
+        let mut state = lock_runtime();
+        state.app = Some(app);
+        state.enabled = enabled;
+    }
+    {
+        let _control = lock_control();
+        if enabled {
+            // 不在这里主动弹系统授权框：权限是否已授予由状态返回，前端给出引导。
+            // 监听器先启动；macOS 若因 TCC 拦截帧，授权后即可恢复数据。
+            let _ = start_listener();
+        }
+    }
+    let _ = HEALTH.get_or_init(|| {
+        let _ = thread::Builder::new()
+            .name("unilaunch-gesture-health".to_string())
+            .spawn(health_loop);
+    });
+}
+
+pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<GestureStatus, String> {
+    {
+        let mut state = lock_runtime();
+        state.app = Some(app.clone());
+        state.enabled = enabled;
+    }
+    {
+        let _control = lock_control();
+        // 总是先停再启：用户点「重新检测」时也走这里，以便授权后重新注册设备。
+        stop_listener();
+        if enabled {
+            let _ = start_listener();
+        }
+    }
+    Ok(status())
+}
+
+pub fn status() -> GestureStatus {
+    let _control = lock_control();
+    let available = unsafe { ul_gesture_available() } == 1;
+    let permission = if !available {
+        "unavailable"
+    } else if unsafe { ul_gesture_permission_status() } == 1 {
+        "granted"
+    } else {
+        "denied"
+    };
+    let (enabled, started, frames_seen, last_error) = {
+        let state = lock_runtime();
+        (
+            state.enabled,
+            state.started,
+            state.frames_seen,
+            state.last_error.clone(),
+        )
+    };
+    let running = started && unsafe { ul_gesture_running() } == 1;
+    let devices = if started {
+        (unsafe { ul_gesture_device_count() }).max(0) as usize
+    } else {
+        0
+    };
+    GestureStatus {
+        supported: available,
+        enabled,
+        permission: permission.to_string(),
+        running,
+        devices,
+        frames_seen,
+        last_error,
+    }
+}
+
+pub fn request_permission() -> Result<GestureStatus, String> {
+    let trusted = unsafe { ul_gesture_request_permission() } == 1;
+    if trusted {
+        let _control = lock_control();
+        let should_start = {
+            let state = lock_runtime();
+            state.enabled && !state.started
+        };
+        if should_start {
+            let _ = start_listener();
+        }
+    }
+    Ok(status())
+}
+
+pub fn open_privacy_settings() -> Result<(), String> {
+    Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn()
+        .map(|_| ())
+        .map_err(|err| format!("无法打开系统设置：{err}"))
+}

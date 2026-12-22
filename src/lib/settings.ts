@@ -118,6 +118,9 @@ export function mergeSettings(raw: unknown): Settings {
   if (typeof source.hideOnLaunch === 'boolean') {
     settings.hideOnLaunch = source.hideOnLaunch;
   }
+  if (typeof source.gestureEnabled === 'boolean') {
+    settings.gestureEnabled = source.gestureEnabled;
+  }
   if (typeof source.globalHotkey === 'string') {
     const hotkey = source.globalHotkey.trim();
     if (hotkey.length > 0 && hotkey.length <= 64) {
