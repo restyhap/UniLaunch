@@ -147,6 +147,17 @@ describe('buildCatalogView · default flat + custom folders', () => {
     expect(view.appCount).toBe(APPS.length);
   });
 
+  it('honors explicit folder tokens in customOrder so folders can be reordered freely', () => {
+    const settings = withSettings({
+      sortBy: 'custom',
+      customFolders: [{ id: 'custom:media', name: '影音组', appIds: ['figma', 'spotify'] }],
+      customOrder: ['safari', 'custom:media', 'raycast', 'figma', 'spotify'],
+    });
+    const view = buildCatalogView(APPS, settings);
+    const topIds = view.items.slice(0, 3).map((item) => item.id);
+    expect(topIds).toEqual(['safari', 'custom:media', 'raycast']);
+  });
+
   it('suggests a folder name from application characteristics', () => {
     const vscode = APPS.find((app) => app.id === 'vscode');
     const xcode = APPS.find((app) => app.id === 'xcode');

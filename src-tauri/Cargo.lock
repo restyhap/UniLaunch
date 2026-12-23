@@ -3737,13 +3737,14 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unilaunch"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
  "cc",
  "dirs 6.0.0",
  "objc2-foundation",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -1,6 +1,6 @@
 [package]
 name = "unilaunch"
-version = "0.2.6"
+version = "0.2.7"
 description = "UniLaunch — 跨平台 Launchpad 风格启动台"
 authors = ["resty"]
 edition = "2021"
@@ -24,6 +24,8 @@ plist = "1"
 sha2 = "0.10"
 base64 = "0.22"
 dirs = "6"
+# 校验 sips 生成的图标 PNG 是否全透明/空白，避免把占位 .icns 缓存为废图。
+png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # 原生 NSFileManager.trashItemAtURL：把应用移入废纸篓（可恢复），避免 irrecoverable 删除。

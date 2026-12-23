@@ -31,6 +31,7 @@ import { formatHotkey, modifierKeyLabel } from './lib/format';
 import { computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
+import { createWheelState, wheelGestureDirection } from './lib/wheel';
 import type { AppEntry, GestureStatus, RuntimeInfo, Settings, ToastMessage } from './lib/types';
 import { useToasts } from './hooks/useToasts';
 import { BootScreen } from './components/BootScreen';
@@ -62,12 +63,14 @@ interface PendingFolderState {
   defaultName: string;
 }
 
-function flattenViewAppIds(view: CatalogView): string[] {
+/** 当前顶层顺序的 token 列表：应用 id、自定义文件夹 id，以及文件夹成员的 id（用于回退排序）。 */
+function orderedViewTokens(view: CatalogView): string[] {
   const ids: string[] = [];
   for (const item of view.items) {
     if (item.kind === 'app') {
       ids.push(item.id);
     } else {
+      ids.push(item.id);
       for (const app of item.apps) {
         ids.push(app.id);
       }
@@ -171,7 +174,7 @@ export default function App() {
   const gestureEnabledRef = useRef(true);
   const gestureNoticeRef = useRef(false);
   const gestureConflictNoticeRef = useRef(false);
-  const wheelRef = useRef({ accum: 0, lastNav: 0 });
+  const wheelRef = useRef(createWheelState());
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
     async () => undefined,
@@ -763,15 +766,17 @@ export default function App() {
     if (trimmed.length === 0) {
       return;
     }
-    const withoutSource = flattenViewAppIds(view).filter((id) => id !== pending.sourceId);
+    const folderId = `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const withoutSource = orderedViewTokens(view).filter((id) => id !== pending.sourceId);
     const targetIndex = withoutSource.indexOf(pending.targetId);
     if (targetIndex >= 0) {
+      // 目标应用之后保留成员 token 供以后解散/排序回退，同时把新文件夹 token 插到目标位置。
       withoutSource.splice(targetIndex + 1, 0, pending.sourceId);
+      withoutSource.splice(targetIndex, 0, folderId);
     } else {
-      withoutSource.push(pending.sourceId);
+      withoutSource.push(folderId, pending.targetId, pending.sourceId);
     }
     const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
-    const folderId = `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     setSettings((previous) => ({
       ...previous,
       sortBy: 'custom',
@@ -948,7 +953,7 @@ export default function App() {
   }
 
   function handleDragStart(entry: GridEntry): void {
-    if (entry.kind !== 'app') {
+    if (entry.kind === 'folder' && entry.folder?.custom !== true) {
       return;
     }
     setDraggingId(entry.id);
@@ -960,17 +965,36 @@ export default function App() {
     if (draggingId === null || draggingId === entry.id) {
       return;
     }
-    const nextMode: DropMode = entry.kind === 'folder' ? 'combine' : mode;
     setDropTarget((previous) =>
-      previous && previous.id === entry.id && previous.mode === nextMode
+      previous && previous.id === entry.id && previous.mode === mode
         ? previous
-        : { id: entry.id, mode: nextMode },
+        : { id: entry.id, mode },
     );
   }
 
   function handleDragEnd(): void {
     setDraggingId(null);
     setDropTarget(null);
+  }
+
+  function reorderByToken(sourceToken: string, targetToken: string, mode: DropMode): void {
+    if (mode === 'combine') {
+      return;
+    }
+    const order = orderedViewTokens(view);
+    const withoutSource = order.filter((id) => id !== sourceToken);
+    const targetIndex = withoutSource.indexOf(targetToken);
+    if (targetIndex < 0) {
+      return;
+    }
+    const insertAt = mode === 'before' ? targetIndex : targetIndex + 1;
+    withoutSource.splice(insertAt, 0, sourceToken);
+    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
+    setSettings((previous) => ({
+      ...previous,
+      sortBy: 'custom',
+      customOrder: [...withoutSource, ...tail],
+    }));
   }
 
   function handleDrop(entry: GridEntry, mode: DropMode): void {
@@ -980,6 +1004,14 @@ export default function App() {
     if (!sourceId || sourceId === entry.id || apps === null) {
       return;
     }
+
+    // 拖动的是一整个自定义文件夹：只做排序（移动到目标应用/文件夹之前或之后）。
+    const sourceFolder = view.folders.find((folder) => folder.id === sourceId && folder.custom);
+    if (sourceFolder) {
+      reorderByToken(sourceId, entry.id, mode);
+      return;
+    }
+
     const sourceApp = apps.find((app) => app.id === sourceId);
     if (!sourceApp) {
       return;
@@ -987,6 +1019,10 @@ export default function App() {
     const sourceName = displayName(sourceApp, settings);
 
     if (entry.kind === 'folder' && entry.folder) {
+      if (mode !== 'combine') {
+        reorderByToken(sourceId, entry.id, mode);
+        return;
+      }
       if (!entry.folder.custom) {
         pushToast({ tone: 'info', message: '内置分组不支持直接添加应用，可先切换为全部平铺' });
         return;
@@ -994,7 +1030,7 @@ export default function App() {
       if (entry.folder.apps.some((app) => app.id === sourceId)) {
         return;
       }
-      const order = flattenViewAppIds(view);
+      const order = orderedViewTokens(view);
       const tail = settings.customOrder.filter((id) => !order.includes(id));
       setSettings((previous) => ({
         ...previous,
@@ -1028,20 +1064,7 @@ export default function App() {
       return;
     }
 
-    const order = flattenViewAppIds(view);
-    const withoutSource = order.filter((id) => id !== sourceId);
-    const targetIndex = withoutSource.indexOf(entry.id);
-    if (targetIndex < 0) {
-      return;
-    }
-    const insertAt = mode === 'before' ? targetIndex : targetIndex + 1;
-    withoutSource.splice(insertAt, 0, sourceId);
-    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
-    setSettings((previous) => ({
-      ...previous,
-      sortBy: 'custom',
-      customOrder: [...withoutSource, ...tail],
-    }));
+    reorderByToken(sourceId, entry.id, mode);
   }
 
   function handleDragOverEvent(event: React.DragEvent<HTMLElement>): void {
@@ -1089,16 +1112,8 @@ export default function App() {
     if (horizontal === 0) {
       return;
     }
-    const wheel = wheelRef.current;
-    if (wheel.accum !== 0 && Math.sign(wheel.accum) !== Math.sign(horizontal)) {
-      wheel.accum = 0;
-    }
-    wheel.accum += horizontal;
-    const now = performance.now();
-    if (Math.abs(wheel.accum) >= 36 && now - wheel.lastNav > 240) {
-      const direction = wheel.accum > 0 ? 1 : -1;
-      wheel.accum = 0;
-      wheel.lastNav = now;
+    const direction = wheelGestureDirection(wheelRef.current, horizontal, performance.now());
+    if (direction !== 0) {
       goToPage(safePage + direction);
     }
   }

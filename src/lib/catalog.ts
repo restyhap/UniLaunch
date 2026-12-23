@@ -248,29 +248,60 @@ export function buildCatalogView(apps: readonly AppEntry[], settings: Settings):
   }
 
   const ordered = sortDirect(visible, settings);
+  const orderedById = new Map(ordered.map((app) => [app.id, app]));
   const customByApp = new Map<string, FolderItem>();
   for (const folder of customFolders) {
     for (const app of folder.apps) {
       customByApp.set(app.id, folder);
     }
   }
-  const emitted = new Set<string>();
+  const customById = new Map(customFolders.map((folder) => [folder.id, folder]));
+  const emittedFolders = new Set<string>();
+  const emittedApps = new Set<string>();
   const items: ShelfItem[] = [];
-  for (const app of ordered) {
-    const folder = customByApp.get(app.id);
-    if (!folder) {
-      items.push(toAppItem(app, settings));
-      continue;
+  const emitFolder = (folder: FolderItem): void => {
+    if (emittedFolders.has(folder.id)) {
+      return;
     }
-    if (!emitted.has(folder.id)) {
-      emitted.add(folder.id);
-      items.push(folder);
+    emittedFolders.add(folder.id);
+    items.push(folder);
+    for (const app of folder.apps) {
+      emittedApps.add(app.id);
+    }
+  };
+  const emitApp = (app: AppEntry): void => {
+    if (emittedApps.has(app.id)) {
+      return;
+    }
+    const folder = customByApp.get(app.id);
+    if (folder) {
+      emitFolder(folder);
+      return;
+    }
+    emittedApps.add(app.id);
+    items.push(toAppItem(app, settings));
+  };
+
+  // 自定义顺序里允许直接存放文件夹 id（如 custom:xxx）：这样拖动文件夹本身也能自由排序；
+  // 旧配置没有文件夹 token 时，仍在其首个成员出现的位置输出文件夹。
+  if (settings.sortBy === 'custom') {
+    for (const token of settings.customOrder) {
+      const folder = customById.get(token);
+      if (folder) {
+        emitFolder(folder);
+        continue;
+      }
+      const app = orderedById.get(token);
+      if (app) {
+        emitApp(app);
+      }
     }
   }
+  for (const app of ordered) {
+    emitApp(app);
+  }
   for (const folder of customFolders) {
-    if (!emitted.has(folder.id)) {
-      items.push(folder);
-    }
+    emitFolder(folder);
   }
   return finishView(items, customFolders, visible.length);
 }

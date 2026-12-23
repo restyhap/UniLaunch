@@ -284,6 +284,36 @@ async function main() {
     await page.locator('.toast').filter({ hasText: '添加到文件夹「效率办公」' }).waitFor();
     ok(true, '拖到已有文件夹上应把应用加入该文件夹');
 
+    // 自定义文件夹本身也应能拖动改变排序（右键/左键都按插入位置落位）
+    const folderIndexBefore = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes, id) => nodes.findIndex((node) => node.getAttribute('data-tile-id') === id), customFolderId);
+    const figmaIndexBefore = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes) => nodes.findIndex((node) => node.getAttribute('data-tile-id') === 'demo-figma'));
+    if (folderIndexBefore <= figmaIndexBefore) {
+      throw new Error(`预期自定义文件夹初始在 Figma 之后（folder=${folderIndexBefore}, figma=${figmaIndexBefore}）`);
+    }
+    await dragTile(page, customFolderId, 'demo-figma', 'center');
+    await waitForSettings(
+      page,
+      (s) =>
+        Array.isArray(s.customOrder) &&
+        s.customOrder.some((token) => typeof token === 'string' && token.startsWith('custom:')),
+      '文件夹拖动后写入自定义顺序 token',
+    );
+    const reordered = await page.locator('.pages-slide.is-active .tile').evaluateAll(
+      (nodes, folderId) => {
+        const ids = nodes.map((node) => node.getAttribute('data-tile-id'));
+        return { folder: ids.indexOf(folderId), figma: ids.indexOf('demo-figma') };
+      },
+      customFolderId,
+    );
+    ok(
+      reordered.figma >= 0 && reordered.folder === reordered.figma + 1 && reordered.folder < folderIndexBefore,
+      `自定义文件夹应能拖到 Figma 之后改变排序（before=${folderIndexBefore}, after=${reordered.folder}, figma=${reordered.figma}）`,
+    );
+
     await customFolderTile.click();
     await page.locator('.folder-view').waitFor();
     ok(

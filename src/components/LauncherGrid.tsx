@@ -45,13 +45,19 @@ interface LauncherGridProps {
   onDragEnd: () => void;
 }
 
-/** 图标左/右 30% 判定为插入到前/后，中间 40% 判定为拖到应用上合并为文件夹。 */
-function resolveDropMode(event: DragEvent<HTMLDivElement>, target: GridEntry): DropMode {
-  if (target.kind === 'folder') {
-    return 'combine';
-  }
+/**
+ * 应用拖到目标左/右 30% 判定为插入前/后，中间 40% 判定为新建文件夹或加入文件夹；
+ * 文件夹拖动只做排序（按目标中线分前后），避免文件夹拖到文件夹上被误当成合并。
+ */
+function resolveDropMode(
+  event: DragEvent<HTMLDivElement>,
+  draggingKind: 'app' | 'folder' | null,
+): DropMode {
   const rect = event.currentTarget.getBoundingClientRect();
   const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+  if (draggingKind === 'folder') {
+    return ratio < 0.5 ? 'before' : 'after';
+  }
   if (ratio < 0.3) {
     return 'before';
   }
@@ -95,7 +101,11 @@ export function LauncherGrid({
       aria-label="应用网格"
     >
       {entries.map((entry, index) => {
-        const canDrag = draggableApps && entry.kind === 'app';
+        const canDrag =
+          draggableApps &&
+          (entry.kind === 'app' || (entry.kind === 'folder' && entry.folder?.custom === true));
+        const draggingEntry = draggingId ? entries.find((candidate) => candidate.id === draggingId) : null;
+        const draggingKind = draggingEntry?.kind ?? null;
         const isDropTarget = dropTarget?.id === entry.id && draggingId !== null && draggingId !== entry.id;
         const activeDropMode = isDropTarget ? dropTarget.mode : null;
         const canAcceptDrop = draggingId !== null && draggingId !== entry.id;
@@ -120,11 +130,11 @@ export function LauncherGrid({
               onDragOver: (event: DragEvent<HTMLDivElement>) => {
                 event.preventDefault();
                 event.dataTransfer.dropEffect = 'move';
-                onDragOver(entry, resolveDropMode(event, entry));
+                onDragOver(entry, resolveDropMode(event, draggingKind));
               },
               onDrop: (event: DragEvent<HTMLDivElement>) => {
                 event.preventDefault();
-                onDrop(entry, resolveDropMode(event, entry));
+                onDrop(entry, resolveDropMode(event, draggingKind));
               },
             }
           : {};

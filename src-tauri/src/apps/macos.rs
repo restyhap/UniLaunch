@@ -2,12 +2,15 @@ use super::category::from_apple;
 use super::model::{icon_dir, make_id, now_millis, AppEntry, Catalog};
 use base64::Engine;
 use plist::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
+use std::fs::File;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 pub struct LaunchTarget {
@@ -268,12 +271,38 @@ fn resolve_icon_source(dict: &plist::Dictionary, resources: &Path, app_name: &st
     IconSource::Workspace
 }
 
-fn cache_is_fresh(dest: &Path, stamp: SystemTime) -> bool {
-    fs::metadata(dest)
+/// 判断图标 PNG 是否全透明/空白（例如 macOS 27 Books 的占位 AppIcon.icns）。
+/// 解码失败也视为不可用，让调用方回退到 NSWorkspace 的真实图标。
+fn png_is_blank(path: &Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return true;
+    };
+    let decoder = png::Decoder::new(BufReader::new(file));
+    let Ok(mut reader) = decoder.read_info() else {
+        return true;
+    };
+    let mut buffer = vec![0_u8; reader.output_buffer_size().unwrap_or(0)];
+    if buffer.is_empty() {
+        return true;
+    }
+    let Ok(info) = reader.next_frame(&mut buffer) else {
+        return true;
+    };
+    let pixels = &buffer[..info.buffer_size()];
+    match info.color_type {
+        png::ColorType::Rgba => pixels.chunks_exact(4).all(|pixel| pixel[3] <= 8),
+        png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).all(|pixel| pixel[1] <= 8),
+        _ => false,
+    }
+}
+
+fn cache_is_usable(dest: &Path, stamp: SystemTime) -> bool {
+    let fresh = fs::metadata(dest)
         .ok()
         .and_then(|meta| meta.modified().ok())
         .map(|cached| cached >= stamp)
-        .unwrap_or(false)
+        .unwrap_or(false);
+    fresh && !png_is_blank(dest)
 }
 
 fn generate_icons(dir: &Path, apps: &[PendingApp]) {
@@ -281,22 +310,33 @@ fn generate_icons(dir: &Path, apps: &[PendingApp]) {
     let mut workspace_jobs = Vec::new();
     for app in apps {
         let dest = dir.join(format!("{}.png", app.entry.id));
-        if cache_is_fresh(&dest, app.stamp) {
+        if cache_is_usable(&dest, app.stamp) {
             continue;
         }
+        // 缓存过期，或旧版本缓存了全透明的占位图：删除后重新生成。
         let _ = fs::remove_file(&dest);
         match &app.icon_source {
             IconSource::Icns(src) => icns_jobs.push((src.clone(), dest)),
             IconSource::Workspace => workspace_jobs.push((PathBuf::from(&app.entry.path), dest)),
         }
     }
-    run_sips_parallel(icns_jobs);
+    let failed = run_sips_parallel(icns_jobs);
+    if !failed.is_empty() {
+        let failed_set: HashSet<PathBuf> = failed.into_iter().collect();
+        for app in apps {
+            let dest = dir.join(format!("{}.png", app.entry.id));
+            if failed_set.contains(&dest) {
+                workspace_jobs.push((PathBuf::from(&app.entry.path), dest));
+            }
+        }
+    }
     generate_workspace_icons(dir, workspace_jobs);
 }
 
-fn run_sips_parallel(jobs: Vec<(PathBuf, PathBuf)>) {
+/// 返回转换失败/输出为空白图的 dest 列表。
+fn run_sips_parallel(jobs: Vec<(PathBuf, PathBuf)>) -> Vec<PathBuf> {
     if jobs.is_empty() {
-        return;
+        return Vec::new();
     }
     let queue = &jobs;
     let next = AtomicUsize::new(0);
@@ -305,10 +345,12 @@ fn run_sips_parallel(jobs: Vec<(PathBuf, PathBuf)>) {
         .unwrap_or(4)
         .clamp(1, 6)
         .min(queue.len());
+    let failed = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let queue = queue;
             let next = &next;
+            let failed = &failed;
             scope.spawn(move || loop {
                 let index = next.fetch_add(1, Ordering::Relaxed);
                 if index >= queue.len() {
@@ -317,21 +359,26 @@ fn run_sips_parallel(jobs: Vec<(PathBuf, PathBuf)>) {
                 let (source, dest) = &queue[index];
                 if !run_sips(source, dest) {
                     let _ = fs::remove_file(dest);
+                    if let Ok(mut list) = failed.lock() {
+                        list.push(dest.clone());
+                    }
                 }
             });
         }
     });
+    failed.into_inner().unwrap_or_default()
 }
 
 fn run_sips(source: &Path, dest: &Path) -> bool {
-    Command::new("sips")
+    let ok = Command::new("sips")
         .args(["-s", "format", "png", "-Z", ICON_PX])
         .arg(source)
         .arg("--out")
         .arg(dest)
         .output()
         .map(|output| output.status.success())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    ok && !png_is_blank(dest)
 }
 
 fn generate_workspace_icons(dir: &Path, jobs: Vec<(PathBuf, PathBuf)>) {
@@ -370,7 +417,9 @@ fn generate_workspace_icons(dir: &Path, jobs: Vec<(PathBuf, PathBuf)>) {
         .into_iter()
         .filter(|(raw, _)| raw.is_file())
         .collect();
-    run_sips_parallel(shrink_jobs);
+    for dest in run_sips_parallel(shrink_jobs) {
+        let _ = fs::remove_file(dest);
+    }
     let _ = fs::remove_dir_all(&raw_dir);
     let _ = fs::remove_file(&script_path);
 }
@@ -415,5 +464,31 @@ mod tests {
             path: PathBuf::from("/System/Applications/Calculator.app"),
         };
         assert!(trash(&system).is_err(), "系统卷路径必须被拒绝");
+    }
+
+    #[test]
+    fn png_is_blank_detects_transparent_placeholder_and_accepts_real_icon() {
+        let path =
+            std::env::temp_dir().join(format!("unilaunch-blank-probe-{}.png", std::process::id()));
+        let write = |pixels: &[u8]| {
+            let file = File::create(&path).expect("创建测试 PNG");
+            let mut encoder = png::Encoder::new(file, 2, 2);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("写入 PNG 头");
+            writer.write_image_data(pixels).expect("写入 PNG 像素");
+        };
+
+        // 2x2 全透明：等价于 Books 的占位 AppIcon.icns 经 sips 转出的空白 PNG。
+        write(&[0; 16]);
+        assert!(png_is_blank(&path));
+
+        // 只要有一个可见像素就视为有效图标。
+        let mut visible = [0_u8; 16];
+        visible[3] = 255;
+        write(&visible);
+        assert!(!png_is_blank(&path));
+
+        let _ = fs::remove_file(&path);
     }
 }
