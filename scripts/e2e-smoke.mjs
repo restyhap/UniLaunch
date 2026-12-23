@@ -240,6 +240,11 @@ async function main() {
       () => document.activeElement?.getAttribute('data-tile-id') === 'demo-xcode',
     );
     ok(true, 'PageDown 应翻到第 2 页并聚焦首个应用');
+    ok(
+      (await page.locator('.pages-view .launcher-grid.animate-in').count()) === 0 &&
+        (await page.locator('.pages-view.dir-next').count()) === 1,
+      '翻页只做整页快速滑动，不应重复图标逐个入场动画',
+    );
     await page.keyboard.press('PageUp');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
     ok(true, 'PageUp 应翻回第 1 页并还原焦点');

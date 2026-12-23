@@ -925,7 +925,7 @@ export default function App() {
     }
     wheel.accum += horizontal;
     const now = performance.now();
-    if (Math.abs(wheel.accum) >= 48 && now - wheel.lastNav > 420) {
+    if (Math.abs(wheel.accum) >= 36 && now - wheel.lastNav > 240) {
       const direction = wheel.accum > 0 ? 1 : -1;
       wheel.accum = 0;
       wheel.lastNav = now;
@@ -1267,7 +1267,7 @@ export default function App() {
                   entries={pageEntries}
                   editing={editMode}
                   draggableApps={editMode}
-                  animateIn
+                  animateIn={false}
                 />
               </div>
             ) : null}

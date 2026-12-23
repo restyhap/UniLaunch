@@ -36,13 +36,13 @@ pub struct TouchPoint {
 pub struct PinchConfig {
     /// 触发所需的有效手指数。
     pub fingers: usize,
-    /// 当前平均指间距 / 基准平均指间距 ≤ 该值 → PinchIn。
+    /// 当前平均指间距 / 跟踪期间最大参考间距 ≤ 该值 → PinchIn。
     pub pinch_in_ratio: f32,
-    /// 当前平均指间距 / 基准平均指间距 ≥ 该值 → PinchOut。
+    /// 当前平均指间距 / 跟踪期间最小参考间距 ≥ 该值 → PinchOut。
     pub pinch_out_ratio: f32,
     /// 从开始跟踪/反向触发到允许触发的最短时间（过滤落指瞬间的抖动）。
     pub min_duration_secs: f64,
-    /// 超过这个时长仍未触发（或反向手势没有出现）则回到 Idle 重新找基准。
+    /// 超过这个时长仍未触发（或反向手势没有出现）则重置基准。
     pub max_duration_secs: f64,
     /// 每次触发后的短暂冷却，避免同一瞬间的帧抖动重复触发。
     pub cooldown_secs: f64,
@@ -54,22 +54,32 @@ impl Default for PinchConfig {
     fn default() -> Self {
         Self {
             fingers: 4,
-            pinch_in_ratio: 0.72,
-            pinch_out_ratio: 1.38,
-            min_duration_secs: 0.02,
-            max_duration_secs: 0.70,
-            cooldown_secs: 0.12,
+            // 20% 收缩/张开即触发：自然捏合不必把四指压得很紧；缓慢漂移/抖动不会触发。
+            pinch_in_ratio: 0.80,
+            pinch_out_ratio: 1.25,
+            // 约 1 帧（125Hz）去抖，降低触发延迟。
+            min_duration_secs: 0.012,
+            // 给「放上四指后停顿一下再捏」留足窗口，避免在 0.7s 边界丢失进度。
+            max_duration_secs: 1.20,
+            cooldown_secs: 0.10,
             min_start_spread: 0.02,
         }
     }
 }
 
+/// 落指/抬指瞬间偶尔出现的单帧手指数抖动；短暂容忍，避免一次丢帧就清空已达成的收缩进度。
+const FINGER_COUNT_GRACE_SECS: f64 = 0.06;
+
 #[derive(Debug, Clone, Copy)]
 enum Phase {
     /// 等待四指落下，以当前指间距作为基准。
     Idle,
-    /// 正在检测首次收缩或张开。
-    Tracking { start_spread: f32, start_time: f64 },
+    /// 正在检测首次收缩或张开；同时记录期间的最大/最小间距作为动态基准。
+    Tracking {
+        max_spread: f32,
+        min_spread: f32,
+        start_time: f64,
+    },
     /// 已经触发过一次，等待**反向**手势；同方向继续移动不会重复触发。
     /// 基准固定在触发时的指间距上，因此张开需要回到接近原始宽度。
     Reversed {
@@ -83,6 +93,7 @@ pub struct PinchDetector {
     config: PinchConfig,
     phase: Phase,
     cooldown_until: f64,
+    invalid_fingers_since: Option<f64>,
 }
 
 impl Default for PinchDetector {
@@ -97,6 +108,7 @@ impl PinchDetector {
             config,
             phase: Phase::Idle,
             cooldown_until: 0.0,
+            invalid_fingers_since: None,
         }
     }
 
@@ -105,27 +117,46 @@ impl PinchDetector {
     /// 调用方负责只传入 `touching`（落下的）手指；桥接层已经做了状态过滤。
     pub fn on_frame(&mut self, timestamp: f64, touches: &[TouchPoint]) -> Option<GestureDirection> {
         if !timestamp.is_finite() {
-            self.phase = Phase::Idle;
+            self.reset_tracking();
+            return None;
+        }
+
+        if touches.is_empty() {
+            // 明确抬指：立即结束本次手势，冷却后重新建立基准。
+            self.reset_tracking();
             return None;
         }
 
         if touches.len() != self.config.fingers {
-            // 手指数变化（包括全部抬起）意味着本次候选手势结束。
-            self.phase = Phase::Idle;
+            // 落指/松指瞬间偶尔会有一两帧手指数不足或偏多；短暂保留已跟踪的
+            // 基线，避免用户已经捏到一半却因一次丢帧被迫从头开始。
+            if matches!(self.phase, Phase::Idle) {
+                self.invalid_fingers_since = None;
+                return None;
+            }
+            if let Some(since) = self.invalid_fingers_since {
+                if timestamp >= since && timestamp - since <= FINGER_COUNT_GRACE_SECS {
+                    return None;
+                }
+                self.reset_tracking();
+                return None;
+            }
+            self.invalid_fingers_since = Some(timestamp);
             return None;
         }
+        self.invalid_fingers_since = None;
 
         if !touches
             .iter()
             .all(|point| point.x.is_finite() && point.y.is_finite())
         {
-            self.phase = Phase::Idle;
+            self.reset_tracking();
             return None;
         }
 
         let spread = average_pairwise_distance(touches);
         if !spread.is_finite() {
-            self.phase = Phase::Idle;
+            self.reset_tracking();
             return None;
         }
 
@@ -135,41 +166,62 @@ impl PinchDetector {
                     return None;
                 }
                 self.phase = Phase::Tracking {
-                    start_spread: spread,
+                    max_spread: spread,
+                    min_spread: spread,
                     start_time: timestamp,
                 };
                 None
             }
             Phase::Tracking {
-                start_spread,
+                max_spread,
+                min_spread,
                 start_time,
             } => {
                 let elapsed = timestamp - start_time;
-                if elapsed < 0.0 || elapsed > self.config.max_duration_secs {
-                    // 时钟回退或四指停留太久：以当前姿态作为新基准。
+                if elapsed < 0.0 {
+                    // 时钟回退：以当前姿态作为新基准，不触发。
                     self.phase = Phase::Tracking {
-                        start_spread: spread,
+                        max_spread: spread,
+                        min_spread: spread,
                         start_time: timestamp,
                     };
                     return None;
                 }
-                if elapsed < self.config.min_duration_secs || start_spread <= f32::EPSILON {
-                    return None;
-                }
-                let ratio = spread / start_spread;
-                let direction = if ratio <= self.config.pinch_in_ratio {
-                    Some(GestureDirection::PinchIn)
-                } else if ratio >= self.config.pinch_out_ratio {
-                    Some(GestureDirection::PinchOut)
-                } else {
-                    None
+                // 跟踪期间的极值作为基准：落指时手指还在舒展/移动也不会把基准
+                // 卡在偏窄处，回弹后再次捏合也能在正确基准上触发。
+                let max_spread = max_spread.max(spread);
+                let min_spread = min_spread.min(spread);
+                self.phase = Phase::Tracking {
+                    max_spread,
+                    min_spread,
+                    start_time,
                 };
-                if let Some(direction) = direction {
-                    self.arm_reverse(direction, spread, timestamp);
-                    Some(direction)
-                } else {
-                    None
+
+                if elapsed >= self.config.min_duration_secs
+                    && max_spread > f32::EPSILON
+                    && min_spread > f32::EPSILON
+                {
+                    let in_ratio = spread / max_spread;
+                    let out_ratio = spread / min_spread;
+                    if in_ratio <= self.config.pinch_in_ratio {
+                        self.arm_reverse(GestureDirection::PinchIn, spread, timestamp);
+                        return Some(GestureDirection::PinchIn);
+                    }
+                    if out_ratio >= self.config.pinch_out_ratio {
+                        self.arm_reverse(GestureDirection::PinchOut, spread, timestamp);
+                        return Some(GestureDirection::PinchOut);
+                    }
                 }
+
+                if elapsed > self.config.max_duration_secs {
+                    // 长时间没有达到阈值：以当前姿态重新起算，避免无限累积缓慢漂移。
+                    self.phase = Phase::Tracking {
+                        max_spread: spread,
+                        min_spread: spread,
+                        start_time: timestamp,
+                    };
+                }
+                None
             }
             Phase::Reversed {
                 next,
@@ -178,11 +230,11 @@ impl PinchDetector {
             } => {
                 let elapsed = timestamp - anchor_time;
                 if elapsed < 0.0 {
-                    self.phase = Phase::Idle;
+                    self.reset_tracking();
                     return None;
                 }
                 if elapsed > self.config.max_duration_secs || anchor_spread <= f32::EPSILON {
-                    self.phase = Phase::Idle;
+                    self.reset_tracking();
                     return None;
                 }
                 if elapsed < self.config.min_duration_secs || timestamp < self.cooldown_until {
@@ -203,8 +255,14 @@ impl PinchDetector {
         }
     }
 
+    fn reset_tracking(&mut self) {
+        self.phase = Phase::Idle;
+        self.invalid_fingers_since = None;
+    }
+
     fn arm_reverse(&mut self, triggered: GestureDirection, spread: f32, timestamp: f64) {
         self.cooldown_until = timestamp + self.config.cooldown_secs;
+        self.invalid_fingers_since = None;
         self.phase = Phase::Reversed {
             next: triggered.opposite(),
             anchor_spread: spread,
@@ -313,16 +371,16 @@ mod tests {
     fn pinch_out_then_reverse_after_cooldown() {
         let mut detector = PinchDetector::default();
         assert_eq!(detector.on_frame(2.0, &ring(0.10, 0.5, 0.5)), None);
-        assert_eq!(detector.on_frame(2.08, &ring(0.13, 0.5, 0.5)), None);
+        // 0.13 / 0.10 = 1.30 ≥ 1.25：第一帧就触发 PinchOut。
         assert_eq!(
-            detector.on_frame(2.16, &ring(0.16, 0.5, 0.5)),
+            detector.on_frame(2.04, &ring(0.13, 0.5, 0.5)),
             Some(GestureDirection::PinchOut)
         );
-        // 紧接着的反向收缩落在冷却时间内：不触发。
-        assert_eq!(detector.on_frame(2.20, &ring(0.08, 0.5, 0.5)), None);
-        // 冷却结束（2.16 + 0.12 = 2.28）后，同一次四指接触继续收缩可触发 PinchIn。
+        // 紧接着的反向收缩落在冷却时间内（2.04 + 0.10 = 2.14）：不触发。
+        assert_eq!(detector.on_frame(2.08, &ring(0.08, 0.5, 0.5)), None);
+        // 冷却结束后，同一次四指接触继续收缩可触发 PinchIn。
         assert_eq!(
-            detector.on_frame(2.34, &ring(0.08, 0.5, 0.5)),
+            detector.on_frame(2.15, &ring(0.08, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -352,31 +410,76 @@ mod tests {
     fn small_jitter_does_not_fire() {
         let mut detector = PinchDetector::default();
         assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
-        // 只收缩 15%——低于 28% 阈值。
+        // 只收缩 15%——低于 20% 阈值；稍后回到原位也未达到 25% 张开阈值。
         assert_eq!(detector.on_frame(1.1, &ring(0.255, 0.5, 0.5)), None);
         assert_eq!(detector.on_frame(1.2, &ring(0.245, 0.5, 0.5)), None);
         assert_eq!(detector.on_frame(1.3, &ring(0.30, 0.5, 0.5)), None);
     }
 
     #[test]
+    fn twenty_percent_shrink_triggers_reliably() {
+        let mut detector = PinchDetector::default();
+        assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
+        // 自然捏合收缩约 20% 即触发（不必压到 28%）。
+        assert_eq!(
+            detector.on_frame(1.08, &ring(0.238, 0.5, 0.5)),
+            Some(GestureDirection::PinchIn)
+        );
+    }
+
+    #[test]
+    fn peak_spread_during_settle_is_used_as_baseline() {
+        let mut detector = PinchDetector::default();
+        // 落指时只有 0.26，随后舒展开到 0.30，再捏到 0.22（相对 0.30 收缩 26.7%）。
+        assert_eq!(detector.on_frame(1.0, &ring(0.26, 0.5, 0.5)), None);
+        assert_eq!(detector.on_frame(1.04, &ring(0.30, 0.5, 0.5)), None);
+        assert_eq!(
+            detector.on_frame(1.10, &ring(0.22, 0.5, 0.5)),
+            Some(GestureDirection::PinchIn)
+        );
+    }
+
+    #[test]
+    fn brief_finger_count_jitter_does_not_reset_pinch() {
+        let mut detector = PinchDetector::default();
+        let three_fingers: Vec<TouchPoint> = ring(0.20, 0.5, 0.5).into_iter().take(3).collect();
+        assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
+        assert_eq!(detector.on_frame(1.08, &ring(0.28, 0.5, 0.5)), None);
+        // 一帧丢指（3 指）后立刻恢复 4 指：保留原基线，继续完成捏合。
+        assert_eq!(detector.on_frame(1.10, &three_fingers), None);
+        assert_eq!(detector.on_frame(1.12, &ring(0.25, 0.5, 0.5)), None);
+        assert_eq!(
+            detector.on_frame(1.16, &ring(0.23, 0.5, 0.5)),
+            Some(GestureDirection::PinchIn)
+        );
+    }
+
+    #[test]
     fn slow_hold_does_not_fire_and_resets_baseline() {
         let mut detector = PinchDetector::default();
-        // 0.15s 收缩一次，0.7s 内总共只收缩约 33%，但超过 max_duration 时触发基准重置。
-        let radii = [0.30, 0.285, 0.27, 0.255, 0.24, 0.225, 0.21];
+        // 1.35s 内仅缓慢收缩 18%（高于 20% 触发线），超过 max_duration 时重置基准。
+        let radii = [
+            0.30, 0.294, 0.288, 0.282, 0.276, 0.27, 0.264, 0.258, 0.252, 0.246,
+        ];
         for (index, radius) in radii.iter().enumerate() {
             let timestamp = 1.0 + index as f64 * 0.15;
             assert_eq!(detector.on_frame(timestamp, &ring(*radius, 0.5, 0.5)), None);
         }
+        // 重置后新一轮快速捏合可正常触发。
+        assert_eq!(
+            detector.on_frame(2.45, &ring(0.19, 0.5, 0.5)),
+            Some(GestureDirection::PinchIn)
+        );
     }
 
     #[test]
-    fn fires_after_long_rest_when_re_baselined() {
+    fn fires_after_long_rest_or_rebaselined_window() {
         let mut detector = PinchDetector::default();
         assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
-        // 停留超过 0.7s：在 1.8s 重置基准。
-        assert_eq!(detector.on_frame(1.8, &ring(0.16, 0.5, 0.5)), None);
+        // 停留超过 1.2s：新基准仍是 0.30。
+        assert_eq!(detector.on_frame(2.3, &ring(0.30, 0.5, 0.5)), None);
         assert_eq!(
-            detector.on_frame(1.9, &ring(0.10, 0.5, 0.5)),
+            detector.on_frame(2.36, &ring(0.22, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -389,12 +492,12 @@ mod tests {
             detector.on_frame(1.1, &ring(0.20, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
-        // 保持收缩姿态超过 max_duration：Reversed 过期回 Idle，不触发反向手势。
-        assert_eq!(detector.on_frame(2.0, &ring(0.20, 0.5, 0.5)), None);
+        // 保持收缩姿态超过 max_duration（1.1 + 1.2 = 2.3）：Reversed 过期回 Idle。
+        assert_eq!(detector.on_frame(2.4, &ring(0.20, 0.5, 0.5)), None);
         // 此时已按 Idle 重新建立基准（0.20）；新的收缩可再次触发。
-        assert_eq!(detector.on_frame(2.1, &ring(0.20, 0.5, 0.5)), None);
+        assert_eq!(detector.on_frame(2.5, &ring(0.20, 0.5, 0.5)), None);
         assert_eq!(
-            detector.on_frame(2.2, &ring(0.12, 0.5, 0.5)),
+            detector.on_frame(2.6, &ring(0.12, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }

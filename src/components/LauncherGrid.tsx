@@ -75,7 +75,7 @@ export function LauncherGrid({
         const canDrag = draggableApps && entry.kind === 'app';
         const isDropTarget = dropTargetId === entry.id && draggingId !== entry.id;
         const isLaunching = launchingId !== null && entry.kind === 'app' && entry.app?.id === launchingId;
-        const slotStyle: CssVars = { '--i': Math.min(index, 24) };
+        const slotStyle: CssVars = { '--i': Math.min(index, 12) };
         const label = entry.kind === 'folder'
           ? `文件夹 ${entry.label}，${entry.folder?.apps.length ?? 0} 个应用`
           : `打开 ${entry.label}${entry.badge ? `，位于${entry.badge}` : ''}`;

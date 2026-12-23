@@ -618,7 +618,9 @@ select:focus-visible {
   justify-content: center;
   padding: 0 var(--side-pad, 56px);
   overflow: hidden;
-  animation: page-in-next 0.34s var(--ease-out) both;
+  will-change: transform, opacity;
+  /* 只做合成层位移/透明度：去掉尾段拖沓的缩放与 0.34s 长动画。 */
+  animation: page-in-next 0.2s var(--ease-out) both;
 }
 
 .pages-view.dir-prev {
@@ -627,23 +629,23 @@ select:focus-visible {
 
 @keyframes page-in-next {
   from {
-    opacity: 0;
-    transform: translate3d(26px, 0, 0) scale(0.992);
+    opacity: 0.45;
+    transform: translate3d(18px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes page-in-prev {
   from {
-    opacity: 0;
-    transform: translate3d(-26px, 0, 0) scale(0.992);
+    opacity: 0.45;
+    transform: translate3d(-18px, 0, 0);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -655,7 +657,7 @@ select:focus-visible {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
-  animation: fade-in 0.24s ease both;
+  animation: fade-in 0.16s ease both;
 }
 
 .search-view .launcher-grid {
@@ -668,17 +670,17 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   padding: 4px var(--side-pad, 56px) 0;
-  animation: folder-in 0.34s var(--ease-out) both;
+  animation: folder-in 0.2s var(--ease-out) both;
 }
 
 @keyframes folder-in {
   from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.985);
+    opacity: 0.55;
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -771,18 +773,18 @@ select:focus-visible {
 }
 
 .launcher-grid.animate-in .tile-slot {
-  animation: tile-enter 0.48s var(--ease-out) both;
-  animation-delay: calc(var(--i) * 14ms);
+  animation: tile-enter 0.26s var(--ease-out) both;
+  animation-delay: calc(var(--i) * 6ms);
 }
 
 @keyframes tile-enter {
   from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.94);
+    opacity: 0.2;
+    transform: translate3d(0, 8px, 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -815,8 +817,8 @@ select:focus-visible {
   height: var(--icon-size);
   border-radius: 26%;
   transform-origin: 50% 70%;
-  transition: transform 0.24s var(--ease-out), filter 0.24s var(--ease-out);
-  will-change: transform;
+  /* 不给每个图标常驻 will-change（整页 50+ 图层会拖慢翻页合成），悬停时再合成。 */
+  transition: transform 0.18s var(--ease-out);
 }
 
 .tile:hover .tile-icon-wrap {
@@ -1173,7 +1175,7 @@ select:focus-visible {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.42);
   box-shadow: 0 1px 4px rgba(2, 6, 20, 0.4);
-  transition: width 0.26s var(--ease-out), background-color 0.22s ease, transform 0.2s var(--ease-out);
+  transition: width 0.18s var(--ease-out), background-color 0.16s ease, transform 0.16s var(--ease-out);
 }
 
 .page-dot:hover {
