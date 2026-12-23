@@ -189,14 +189,33 @@ async function main() {
     const alignment = await page.evaluate(() => {
       const layer = document.querySelector('.pages-slide.is-active');
       const gridNode = layer?.querySelector('.launcher-grid');
+      if (!layer || !gridNode) {
+        return null;
+      }
+      const layerRect = layer.getBoundingClientRect();
+      const gridRect = gridNode.getBoundingClientRect();
+      const style = getComputedStyle(gridNode);
       return {
-        layer: layer ? getComputedStyle(layer).alignItems : '',
-        grid: gridNode ? getComputedStyle(gridNode).alignContent : '',
+        layer: getComputedStyle(layer).alignItems,
+        grid: style.alignContent,
+        configuredHeight: parseFloat(style.getPropertyValue('--grid-height')),
+        actualHeight: gridRect.height,
+        topGap: gridRect.top - layerRect.top,
+        bottomGap: layerRect.bottom - gridRect.bottom,
       };
     });
     ok(
-      ['flex-start', 'start', 'flow-start'].includes(alignment.layer) && alignment.grid === 'start',
-      `应用不足一页时应从顶部向下排列（layer=${alignment.layer}, grid=${alignment.grid}）`,
+      alignment !== null &&
+        alignment.layer === 'center' &&
+        alignment.grid === 'start' &&
+        Math.abs(alignment.actualHeight - alignment.configuredHeight) <= 0.5,
+      `分页网格应使用配置行数的固定高度并在应用块内顶部排列（${JSON.stringify(alignment)}）`,
+    );
+    ok(
+      alignment !== null &&
+        alignment.topGap > 0 &&
+        Math.abs(alignment.topGap - alignment.bottomGap) <= 1,
+      `配置高度的分页网格应在顶栏与底栏之间上下居中（top=${alignment?.topGap}, bottom=${alignment?.bottomGap}）`,
     );
     const clipping = await page.locator('.pages-view').evaluate((node) => {
       const style = getComputedStyle(node);
@@ -613,6 +632,28 @@ async function main() {
       (await drawer.textContent()).includes('当前网格：5 列 × 6 行，每页 30 格'),
       '手动设为 5 列后应变为 5×6 / 30 格',
     );
+    const fiveColsCentered = await page.evaluate(() => {
+      const layer = document.querySelector('.pages-slide.is-active');
+      const gridNode = layer?.querySelector('.launcher-grid');
+      if (!layer || !gridNode) {
+        return null;
+      }
+      const layerRect = layer.getBoundingClientRect();
+      const gridRect = gridNode.getBoundingClientRect();
+      const style = getComputedStyle(gridNode);
+      return {
+        configuredHeight: parseFloat(style.getPropertyValue('--grid-height')),
+        actualHeight: gridRect.height,
+        topGap: gridRect.top - layerRect.top,
+        bottomGap: layerRect.bottom - gridRect.bottom,
+      };
+    });
+    ok(
+      fiveColsCentered !== null &&
+        Math.abs(fiveColsCentered.actualHeight - fiveColsCentered.configuredHeight) <= 0.5 &&
+        Math.abs(fiveColsCentered.topGap - fiveColsCentered.bottomGap) <= 1,
+      `5 列时网格仍按 6 行配置高度并上下居中，上下留白一致（${JSON.stringify(fiveColsCentered)}）`,
+    );
     await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
@@ -645,6 +686,38 @@ async function main() {
     await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
+
+    // 每列应用数手动 5 行：只显示 8×5=40 格，但整块高度仍为 5 行并上下居中，便于用户确认行高可控。
+    await drawer.getByRole('button', { name: '减少每列应用数' }).click();
+    await waitForSettings(page, (s) => s.rows === 5, '每列应用数写入 5');
+    await page.waitForFunction(
+      () => document.querySelectorAll('.pages-slide.is-active .tile').length === 40,
+    );
+    const fiveRowsGeometry = await page.evaluate(() => {
+      const layer = document.querySelector('.pages-slide.is-active');
+      const gridNode = layer?.querySelector('.launcher-grid');
+      if (!layer || !gridNode) {
+        return null;
+      }
+      const layerRect = layer.getBoundingClientRect();
+      const gridRect = gridNode.getBoundingClientRect();
+      const style = getComputedStyle(gridNode);
+      return {
+        configuredHeight: parseFloat(style.getPropertyValue('--grid-height')),
+        actualHeight: gridRect.height,
+        topGap: gridRect.top - layerRect.top,
+        bottomGap: layerRect.bottom - gridRect.bottom,
+        rowGap: parseFloat(style.getPropertyValue('--row-gap')),
+      };
+    });
+    ok(
+      fiveRowsGeometry !== null &&
+        Math.abs(fiveRowsGeometry.actualHeight - fiveRowsGeometry.configuredHeight) <= 0.5 &&
+        Math.abs(fiveRowsGeometry.topGap - fiveRowsGeometry.bottomGap) <= 1,
+      `手动 5 行时网格高度应锁定为配置高度并上下居中（${JSON.stringify(fiveRowsGeometry)}）`,
+    );
+    await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
 
     // 抽屉内切换排序方式（select），验证原生 select 受控更新
     await drawer.locator('select[aria-label="排序方式"]').selectOption('name');

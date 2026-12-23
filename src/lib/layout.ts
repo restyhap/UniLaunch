@@ -40,6 +40,8 @@ export interface LayoutMetrics {
   colGap: number;
   labelH: number;
   sidePad: number;
+  /** 按配置行数计算出的固定网格高度（含行距），用于上下居中且分页高度不随内容跳动。 */
+  gridHeight: number;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -142,6 +144,7 @@ export function computeLayout(
   const colGap = columnGapFor(icon);
   const rowGap = rowGapFor(icon);
   const cellW = cellWidthFor(icon);
+  const gridHeight = rows * (icon + labelH) + (rows - 1) * rowGap;
 
   return {
     cols,
@@ -153,5 +156,6 @@ export function computeLayout(
     colGap,
     labelH,
     sidePad,
+    gridHeight,
   };
 }

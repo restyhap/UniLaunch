@@ -436,7 +436,7 @@ export function SettingsDrawer({
               <div className="setting-meta">
                 <span className="setting-name">每列应用数</span>
                 <span className="setting-hint">
-                  即每页显示多少行；默认自动（当前 {layout.rows} 行），可手动设为 {MIN_ROWS}–{MAX_ROWS} 个。
+                  即每页显示多少行，也决定整块网格高度；网格自动在顶栏与底栏之间上下居中，应用仍在块内从顶部向下排列。默认自动（当前 {layout.rows} 行），可手动设为 {MIN_ROWS}–{MAX_ROWS} 个。
                 </span>
               </div>
               <div className="stepper-row">

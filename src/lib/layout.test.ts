@@ -256,6 +256,32 @@ describe('computeLayout · manual columns / rows', () => {
     expect(heightUsed(rowsLayout)).toBeLessThanOrEqual(rowsBudget.usableH + 0.01);
   });
 
+  it('locks grid height to the configured row count so pages stay equal-height', () => {
+    const fiveRows = computeLayout(1440, 900, {
+      iconSize: 'md',
+      columns: 'auto',
+      rows: 5,
+      showLabels: true,
+    });
+    expect(fiveRows.rows).toBe(5);
+    expect(fiveRows.gridHeight).toBe(
+      5 * (fiveRows.icon + fiveRows.labelH) + 4 * fiveRows.rowGap,
+    );
+    expect(fiveRows.gridHeight).toBeLessThanOrEqual(
+      budget(1440, 900, fiveRows).usableH + 0.01,
+    );
+    const fiveCols = computeLayout(1440, 900, {
+      iconSize: 'md',
+      columns: 5,
+      rows: 'auto',
+      showLabels: true,
+    });
+    expect(fiveCols.cols).toBe(5);
+    expect(fiveCols.gridHeight).toBe(
+      fiveCols.rows * (fiveCols.icon + fiveCols.labelH) + (fiveCols.rows - 1) * fiveCols.rowGap,
+    );
+  });
+
   it('never drops below the defined manual bounds', () => {
     const layout = computeLayout(1440, 900, {
       iconSize: 'md',

@@ -114,6 +114,7 @@ export function LauncherGrid({
     '--cell-w': `${layout.cellW}px`,
     '--col-gap': `${layout.colGap}px`,
     '--row-gap': `${layout.rowGap}px`,
+    '--grid-height': `${layout.gridHeight}px`,
   };
 
   const beginPointerDrag = (

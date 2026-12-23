@@ -83,7 +83,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 - **图标流水线**：`.icns → sips → 192px PNG`；只有 `CFBundleIconName`（Assets.car）的应用通过系统自带 `osascript` JXA 调 `NSWorkspace.iconForFile` 获取真实图标；全部图标按应用稳定 id 缓存在 `app_cache_dir/icons`，应用更新后（以 `Info.plist` mtime 判断）自动重建；并发上限 6；最终以 data URL 随应用列表一次性返回。
 - **启动**：仅后端维护的 `app id → 可执行目标` 表可被启动；前端不能传任意路径/命令。macOS 使用 `open <App>`；Windows 使用 `cmd /C start "" <lnk>`；Linux 解析 `.desktop` 的 `Exec` 后直接 spawn，失败时降级 `gtk-launch`。
 - **搜索**：对显示名做去重音、大小写不敏感匹配；前缀 > 词首 > 包含；同分按使用次数、名称排序；文件夹内应用也能被命中并看到所属文件夹角标。
-- **文件夹与布局**：经典 / 按类别 / 全平铺三种模式；每行应用数（自动或手动 4–16）与每列应用数（自动或手动 3–12）独立可调。自动模式保持最多 8 列 / 8 行（1440×900 下为 8×6，默认每行 8 个）；手动提高密度时优先缩小图标与间距（最小 36px）以塞进窗口，仍放不下才夹紧到可容纳行列数；设置页实时显示当前网格与缩放后的图标尺寸。
+- **文件夹与布局**：经典 / 按类别 / 全平铺三种模式；每行应用数（自动或手动 4–16）与每列应用数（自动或手动 3–12）独立可调。自动模式保持最多 8 列 / 8 行（1440×900 下为 8×6，默认每行 8 个）；「每列应用数」决定的网格高度固定为对应行数（含行距），整块在顶栏/底栏之间自动上下居中，应用在块内仍从顶部向下排列，末页不满也不会改变高度或上下留白；手动提高密度时优先缩小图标与间距（最小 36px）以塞进窗口，仍放不下才夹紧到可容纳行列数；设置页实时显示当前网格与缩放后的图标尺寸。
 - **整理模式**：拖动应用调整顺序（HTML5 DnD，带拖拽态、目标高亮、落点插入），自动切换为自定义排序；右上角 × 隐藏并弹出可撤销 Toast；完成后退出并保留顺序。
 - **右键菜单**：打开、在访达/资源管理器中显示、重命名、隐藏、整理布局；支持方向键 / Home / End 导航；自动夹紧到视口内。
 - **重命名**：只影响 UniLaunch 内的显示名；修改后立即参与排序与搜索；可由设置中的「全部还原」清空。
@@ -290,12 +290,12 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | 命令 | 覆盖 | 本次实测结果 |
 |---|---|---|
 | `npm run typecheck` | TypeScript 严格模式（`strict` + `noUnusedLocals`） | 通过，0 error |
-| `npm test` | 7 个测试文件：catalog（20）、layout（16）、pagination（5）、settings（10）、format（3）、wheel（8）、nativeWheel（4），共 66 个测试用例 | 66/66 通过 |
-| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，共 80 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 80/80 通过（Google Chrome headless） |
+| `npm test` | 7 个测试文件：catalog（20）、layout（17）、pagination（5）、settings（10）、format（3）、wheel（8）、nativeWheel（4），共 67 个测试用例 | 67/67 通过 |
+| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验，共 83 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 83/83 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 39 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项 | 39/39 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
 | `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.0_aarch64.dmg` 2.90 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `51b24729d1ec3c20ece8734c855e9ebeb9491f659ecc09898c998488426976a6` |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `308a4364852f6577f53de59b202889a5ad0d925dd49073f0a80a1458136ded41` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 
