@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEMO_APPS } from './demo';
 import type { GestureStatus, PersistedState, RuntimeInfo, ScanResult } from './types';
+import type { ScrollPhase } from './nativeWheel';
 
 const PREVIEW_STATE_KEY = 'unilaunch.preview.state.v1';
 
@@ -200,6 +201,39 @@ export async function openConfigDir(): Promise<void> {
     return;
   }
   throw new Error('浏览器演示模式不支持打开本地目录');
+}
+
+const SCROLL_PHASES: readonly ScrollPhase[] = [
+  'finger-began',
+  'finger-ended',
+  'momentum-began',
+  'momentum-ended',
+];
+
+/** macOS 后端转发触控板手指/惯性相位；返回取消监听函数。 */
+export function onScrollPhase(handler: (phase: ScrollPhase) => void): () => void {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen<string>('unilaunch://scroll-phase', (event) => {
+    const phase = SCROLL_PHASES.find((item) => item === event.payload);
+    if (phase) {
+      handler(phase);
+    }
+  }).then((off) => {
+    if (disposed) {
+      off();
+    } else {
+      unlisten = off;
+    }
+  });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
 }
 
 /** 托盘菜单「重新扫描应用」触发；返回取消监听函数。 */

@@ -11,6 +11,7 @@ import {
   listApps,
   loadPersistedState,
   onRescanRequested,
+  onScrollPhase,
   openConfigDir,
   openGestureSettings,
   openTrackpadSettings,
@@ -32,6 +33,12 @@ import { computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
 import { createWheelState, wheelGestureDirection } from './lib/wheel';
+import {
+  applyNativeScrollPhase,
+  createNativeWheelState,
+  nativeWheelDirection,
+  nativeWheelOwnsEvent,
+} from './lib/nativeWheel';
 import type { AppEntry, GestureStatus, RuntimeInfo, Settings, ToastMessage } from './lib/types';
 import { useToasts } from './hooks/useToasts';
 import { BootScreen } from './components/BootScreen';
@@ -186,6 +193,7 @@ export default function App() {
   const gestureNoticeRef = useRef(false);
   const gestureConflictNoticeRef = useRef(false);
   const wheelRef = useRef(createWheelState());
+  const nativeWheelRef = useRef(createNativeWheelState());
   const lastDiscreteWheelAtRef = useRef(0);
   const pageRef = useRef(0);
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -315,6 +323,17 @@ export default function App() {
     return onRescanRequested(() => {
       const target = scanAppsRef.current;
       void target({ force: true, announce: true });
+    });
+  }, []);
+
+  // macOS 原生 NSEvent 相位：一次手指按下到抬起固定只允许翻一页，长划动/惯性尾不会再触发第二页。
+  useEffect(() => {
+    return onScrollPhase((phase) => {
+      const now = performance.now();
+      applyNativeScrollPhase(nativeWheelRef.current, phase, now);
+      if (phase === 'finger-began' || phase === 'finger-ended' || phase === 'momentum-ended') {
+        wheelRef.current = createWheelState();
+      }
     });
   }, []);
 
@@ -1361,6 +1380,15 @@ export default function App() {
       return;
     }
     const now = performance.now();
+    const nativeWheel = nativeWheelRef.current;
+    if (nativeWheelOwnsEvent(nativeWheel, now)) {
+      // 原生触控板相位接管：同一轮手指接触最多翻一页，惯性阶段与尾事件直接忽略。
+      const direction = nativeWheelDirection(nativeWheel, horizontal);
+      if (direction !== 0) {
+        goToPage(pageRef.current + direction);
+      }
+      return;
+    }
     if (event.deltaMode !== 0) {
       // 离散滚轮没有惯性阶段：一次有效拨动翻一页，仅防抖 90ms，避免和触控板状态机互相锁死。
       if (Math.abs(horizontal) < 24 || now - lastDiscreteWheelAtRef.current < 90) {

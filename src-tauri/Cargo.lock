@@ -3740,6 +3740,7 @@ name = "unilaunch"
 version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "cc",
  "dirs 6.0.0",
  "objc2",

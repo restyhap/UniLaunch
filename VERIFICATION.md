@@ -15,7 +15,7 @@
 | 分页改成整页左右滑动，解决单页切换应用显示动画问题 | `.pages-view` 内渲染横向 `.pages-track`（flex，所有页 `.pages-slide` 均宽 100%）与 `transform: translate3d(-safePage*100%, 0, 0)`，`transition: transform 320ms cubic-bezier(0.22,1,0.36,1)`；翻页时整条轨道平移，页内应用随页面同步滑动；非当前页 `inert`/`aria-hidden`，焦点只在 `.pages-slide.is-active`；初始挂载网格保留整容器 280ms `grid-enter`；悬停 220ms 柔和回弹、离开 180ms，`prefers-reduced-motion` 降级。 | E2E 断言：PageDown 后活动页 `data-page=1`、2 个 slide、`.pages-track` 内联 transform 含 `-100%`、transitionDuration 含 `0.32s`、无 `.pages-layer`、所有 `.tile-slot` 无独立 animation；真实桌面滑动观感待用户验收 |
 | 初始所有应用图标平铺 | `DEFAULT_SETTINGS.grouping = 'flat'`；存储版本升为 2，旧 v1 `classic` 自动迁移为 `flat`（设置 UI 保留自动分组旧模式可手动选回）；真实 state.json 启动后确认 `version=2, grouping=flat, customFolders=[]`。 | Vitest 默认平铺/迁移用例通过；E2E 初始断言无 `folder:*`、首页 48 个应用图块；真实窗口截图确认所有应用平铺 |
 | 左右切换直接跳到第三页 | 抽出纯函数 `wheelGestureDirection`（`src/lib/wheel.ts`）：同一连续横向滚轮/触控板手势达到 48 阈值翻一次页后标记 `consumed`，忽略剩余惯性事件；事件间隔 >180ms 或方向反转才开启下一手势。App 的 `handleStageWheel` 改为调用该函数。 | Vitest `wheel.test.ts` 3 项通过（累计触发、惯性尾事件全忽略、停顿/反向新手势）；E2E 翻页轨道仍通过 |
-| Books 应用图标空白 | `png_is_blank` 用 `png` crate 解码检查全透明/空白 RGBA/灰度+alpha；`cache_is_usable` 发现旧缓存空白会删除重建；`run_sips` 对空白输出判失败并把对应应用转入 NSWorkspace/JXA 图标生成；新增 Rust 单测用透明/可见 2×2 PNG 验证检测。 | Rust 36 项通过；真实 0.3.0 启动后 Books 缓存从 1,363 字节全透明 PNG 更新为 22,780 字节真实图标（解码非零字节 17,859），真实窗口截图确认橙色 Books 图标正常显示 |
+| Books 应用图标空白 | `png_is_blank` 用 `png` crate 解码检查全透明/空白 RGBA/灰度+alpha；`cache_is_usable` 发现旧缓存空白会删除重建；`run_sips` 对空白输出判失败并把对应应用转入 NSWorkspace/JXA 图标生成；新增 Rust 单测用透明/可见 2×2 PNG 验证检测。 | Rust 39 项通过；真实 0.3.0 启动后 Books 缓存从 1,363 字节全透明 PNG 更新为 22,780 字节真实图标（解码非零字节 17,859），真实窗口截图确认橙色 Books 图标正常显示 |
 | 目前顺序无法更改（真实窗口） | 根因一：真实 WKWebView 的 HTML5 drag/drop 落点/事件不稳定（同一套坐标连续拖动时有时不触发）。LauncherGrid 改为 Pointer Events 自定义拖拽：指针移动超过 6px 启动，pointer capture + `document.elementFromPoint` 找目标，`clientX` 相对目标矩形判断 before/after/combine，pointerup 提交；拖完抑制一次 click。根因二：`buildCatalogView` 在显式文件夹 token 存在时仍会被更早出现的成员 app token 抢先输出文件夹，导致文件夹向右拖过自己的成员 token 时画面不变；现改为显式文件夹 token 决定文件夹位置，成员 token 只服务旧配置回退。 | **真实 Tauri 窗口实测**（macOS 27.2.1，CUA 原生 HID 拖拽）：Activity Monitor 拖到 App Store 右侧，`customOrder` 从 `[Activity, AirPort, AppStore,...]` 变为 `[AirPort, AppStore, Activity,...]` 且截图确认换位；自定义文件夹「系统无用」从 row4 col6 拖到 Photo Booth 右侧，截图确认与 Photo Booth 互换、token 从 38 移到 41；Vitest 56 项（含显式 token 优先级回归）、E2E 69 项（文件夹向右越过自身成员后仍必须换位）全部通过 |
 | 应用排序无法实现 / 文件夹不能拖动排序 | `orderedViewTokens` 生成当前顶层 token 列表（应用 id、`custom:folderId`、文件夹成员 id）；`LauncherGrid` 允许自定义文件夹 `draggable`，文件夹拖动按目标中线分 before/after（不与合并混淆），应用仍按左/右 30% 排序、中间 40% 合并/加入；`handleDrop` 通过 `reorderByToken` 写入 `sortBy:'custom'` 的 `customOrder`；`buildCatalogView` 在 custom 模式优先识别文件夹 token，把文件夹放到 token 位置（旧配置无 token 仍回退到首个成员锚点）。新建文件夹时在目标位置插入 `<folderId, targetId, sourceId>`，添加成员保留文件夹 token 位置。 | Vitest catalog 新增文件夹 token 排序测试；E2E 69 项新增：自定义文件夹拖到 Figma 之后索引正确变化且 customOrder 含 `custom:` token；既有 Figma 拖到 Firefox 右侧排序断言继续通过 |
 | 拖动应用进行自定义分组，且不影响应用/系统布局 | 直接拖拽（无需先进入整理模式）：左/右 30% 显示插入竖线并切换排序；中央 40% 显示 `新建文件夹` 吸附提示并弹出 `FolderNameDialog`，`suggestFolderName` 按类别预填默认名（同类别→类别名，混合→主导类别+合集）；拖到已有自定义文件夹显示 `添加到文件夹` 并追加成员。自定义文件夹持久化到 `settings.customFolders`，仅影响 UniLaunch 的 `buildCatalogView` 虚拟视图，不写应用文件、不改系统布局；删除应用会同步移出成员并清理空文件夹。 | Vitest 新增自定义文件夹视图/默认命名/设置校验迁移；E2E 68 项包含鼠标拖到应用中央看到「新建文件夹」提示→默认名「效率办公」→命名创建→拖 Linear 到已有文件夹→文件夹视图 3 个应用→刷新后仍保留；真实 Tauri 窗口拖拽手感待用户验收 |
@@ -33,7 +33,7 @@
 
 ```bash
 npm run typecheck        # tsc --noEmit → 0 error
-npx vitest run           # 6 files / 62 tests passed
+npx vitest run           # 7 files / 66 tests passed
 npm run test:e2e         # Playwright-core + Chrome headless → 80 项断言通过
 (cd src-tauri && cargo test)   # 36 passed; 0 failed
 npx tauri build          # release 构建 + 打包成功（0.3.0）
@@ -42,8 +42,8 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 
 测试构成：
 
-- Vitest 62：catalog 20、layout 16、pagination 5、settings 10、format 3、wheel 8（噪声惯性不连跳、反号抖动、反向新滑动、无长停顿连续两滑到第 3 页等）。
-- Rust 36：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1。
+- Vitest 66：catalog 20、layout 16、pagination 5、settings 10、format 3、wheel 8（噪声惯性不连跳、反号抖动、反向新滑动、无长停顿连续两滑到第 3 页等）、nativeWheel 4（长单轮手指手势只翻一页、惯性忽略、新手势替代旧惯性才能翻下一页等）。
+- Rust 39：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1。
 - E2E 80：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
@@ -51,7 +51,7 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 | 文件 | 大小 | 校验 |
 |---|---|---|
 | `src-tauri/target/release/bundle/macos/UniLaunch.app` | 4.16 MiB | arm64；`CFBundleShortVersionString=0.3.0`；`CFBundleIdentifier=com.unilaunch.desktop`；ad-hoc 签名；`NSAccessibilityUsageDescription` 存在 |
-| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `d7d560af5c9e6a9cd8ff28c180f69eaa27b869bd55b34cc651ecd6531db4f215` |
+| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `51b24729d1ec3c20ece8734c855e9ebeb9491f659ecc09898c998488426976a6` |
 
 ## 4. 真实桌面核验
 
@@ -83,22 +83,22 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **悬停/顶部对齐**：保留 220ms 回弹放大、180ms 离场与顶部对齐；E2E 断言悬停 transform 非 none + duration 0.22s、layer/grid 顶部对齐。
 - **设计参考**：整页横向轨道与曲线时长参考 Apple HIG Motion、Material 3 Motion 与 Modern Web Guidance 的 motion/natural-interactions 建议（只动 transform/opacity、尊重 reduced-motion、退出更快、hover 限定精确指针）。
 - **0.3.0 真实桌面回归（真全屏 + LaunchOS 弹簧）**：启动 0.3.0 后 CUA 窗口 bounds 为 `x=0,y=0,width=2056,height=1329`（与 `NSScreen.frame` 完全一致），窗口层 `layer=25` 高于菜单栏 24 / Dock 20 / Sidebar 3/4；桌面截图确认启动台覆盖整屏、无顶部菜单栏与底部 Sidebar 露出；TCC=2、系统四指手势接管 0/0。LaunchOS 2.4.1 分析：二进制导入 SwiftUI `withAnimation` / `Animation.spring(response:dampingFraction:blendDuration:)`，`LaunchOS.ContentView` 等含 `pageViews/currentPage/pagedScrollingDelta/pagedAnimationGeneration`；ffmpeg 60fps 录屏逐帧跟踪前后页图标位移，证实两页同速整屏平移（无缩放/透明度/视差），位移曲线拟合临界阻尼弹簧 response≈0.51s、dampingFraction≈1.0，RMSE 0.0039，约 0.68s 停稳；0.3.0 以同一 critical spring 解析式采样 `linear()` 实现，E2E 验证 `0.68s` 与 `linear` 时序。此前 Books 图标缓存由 1,363 字节空白 PNG 自动更新为 22,780 字节真实图标、customFolder 与 3 页切换 73 项 E2E 仍通过。
-- **未自动验证**：真实 Tauri 窗口里用鼠标拖拽的手感/落点容错、真实点击文件夹命名弹窗、横向滚轮真实惯性手感与物理触控板手势仍需用户亲手验收；浏览器 E2E 已用真实鼠标事件验证组合提示与文件夹创建/追加/文件夹排序，Rust 36 项与 Vitest 54 项全部通过。
+- **未自动验证**：真实 Tauri 窗口里用鼠标拖拽的手感/落点容错、真实点击文件夹命名弹窗、横向滚轮真实惯性手感与物理触控板手势仍需用户亲手验收；浏览器 E2E 已用真实鼠标事件验证组合提示与文件夹创建/追加/文件夹排序，Rust 39 项与 Vitest 54 项全部通过。
 
 ### 4.2.2 文件夹弹窗、拖出回原位与首屏/动画优化（0.3.0 后续构建，未发版）
 
 - **文件夹弹窗**：点击自定义文件夹不再把主舞台切到 `.folder-view`，而是在模糊遮罩上显示居中的 `.folder-modal-card`（宽度随内容收缩，最大 760px；`role=dialog`/`aria-modal`，背景 header/main/footer 设 `inert`）；方向键只在弹窗网格内移动，Esc/点遮罩/关闭按钮退出后焦点回到文件夹图块。Chrome headless 真实建组截图核对弹窗居中、毛玻璃卡片与 3 个成员布局。
 - **拖出应用按原顺序位置归位**：文件夹内部网格禁用合并落点、仅保留前后排序；把成员拖出卡片外时卡片收缩变淡并显示「松开即可移出文件夹」提示，松手后从 `customFolders.appIds` 移除、关闭弹窗并提示；移空时同时清理文件夹与 `customOrder` 中的 `custom:...` token。创建、追加、排序文件夹时均沿用 `customOrder` 稳定底稿，不展平丢失成员/其它文件夹的顺序 token；拖出时按默认排序（系统优先 + 名称）在当前顶层网格找到最近的直接应用邻居，把该应用插回默认排序的原本位置，兼容旧版已展平过 `customOrder` 的文件夹。E2E 断言拖出 Notion 后回到 Minecraft → MonitorControl → Notion → OBS Studio 的原始前后顺序、成员数 3→2、文件夹/弹窗状态与持久化正确；同时拦截弹窗卸载后浏览器补发的 click，避免误启动背景图块。
 - **首屏卡顿原因与优化**：原因三条——首次扫描完成时一次性挂载全部页面并解码 100+ 图标；所有分页网格同时播放 280ms 入场动画与悬停过渡竞争主线程；旧文件夹视图与整页切换造成大范围重排。现在首屏只挂载当前页，翻页目标页同步挂载，剩余页在浏览器 `requestIdleCallback` 空闲时用 React `startTransition` 低优先级预挂载；分页网格不再播放入场动画，首屏容器仅做 160ms 单层透明度淡入；`.app` 改为 `overflow: clip` 彻底杜绝聚焦/拖拽导致隐藏横向滚动。反射 `folder-modal-card` 的打开只做一层居中缩放/透明度，拖出提示用独立 fixed 浮层。
-- **本轮验证**：`npm run typecheck` 0 error；Vitest **62/62**；Rust `cargo test` **36/36**；E2E **80/80**；`npm run build` 通过；`npx tauri build` 成功产出 `UniLaunch.app`（4.17 MiB）与 `UniLaunch_0.3.0_aarch64.dmg`（2.90 MiB，SHA-256 `d7d560af5c9e6a9cd8ff28c180f69eaa27b869bd55b34cc651ecd6531db4f215`），`hdiutil verify` VALID。
+- **本轮验证**：`npm run typecheck` 0 error；Vitest **66/66**；Rust `cargo test` **39/39**；E2E **80/80**；`npm run build` 通过；`npx tauri build` 成功产出 `UniLaunch.app`（4.17 MiB）与 `UniLaunch_0.3.0_aarch64.dmg`（2.90 MiB，SHA-256 `51b24729d1ec3c20ece8734c855e9ebeb9491f659ecc09898c998488426976a6`），`hdiutil verify` VALID。
 - **待用户真机验收**：真实 Tauri 窗口（非浏览器预览）里从文件夹弹窗用鼠标拖出应用的手感、首屏观感与翻页/弹窗主观流畅度仍需手指与真实窗口确认；自动化已验证 DOM/状态与浏览器端真实鼠标拖拽路径。
 
 ### 4.2.3 横向滑动连跳/卡第二页根因与修复
 
 - **根因**：旧 wheel 状态机在触发后用单帧 `abs > lastAbs * 1.8` 判断“重新加速”，惯性衰减抖动（如 6→12）会清锁并累计出第二页，使一次滑动从第 1 页跳到第 3 页；任意反号事件也直接重置状态，容易被触控板尾部噪声利用。反过来，旧逻辑需要距离上次事件静默 180ms 或 1.8 倍跳变才解锁，平滑惯性持续刷新 `lastEventAt` 时第二次连续滑动会被整段吞掉（并非显式延时，而是解锁条件过长）。旧 E2E 在两次滑动间 `delay(220)`，掩盖了该场景；`handleStageWheel` 还读取渲染闭包 `safePage`，同帧多个意图会用到旧页。
 - **修复**：`wheelGestureDirection` 改为峰值/衰减武装 + 地量候选：峰值衰减到 55% 且 ≤10px 后才武装，候选需高于地量 1.35×、至少 2 帧同向、不下降并累计 48px，且距上次触发 ≥72ms；真正静默 140ms 才整体重置。单帧噪声/反号不再清锁；连续第二滑无需等长静默。`pageRef` 即时记录已排队目标页；离散滚轮折算后 90ms 防抖。
-- **验证**：Vitest 62/62（wheel 8 项新增噪声尾、反向抖动、持续反向新滑动、连续两滑到第三页）；E2E 80/80 使用逐帧真实像素轨迹：一次带噪声惯性尾的滑动只停在第 2 页，紧接着第二次滑动（无 220ms 等待）到达第 3 页。真实 Tauri 0.3.0 重新构建/验证通过（DMG SHA-256 `d7d560af5c9e6a9cd8ff28c180f69eaa27b869bd55b34cc651ecd6531db4f215`）；LaunchOS 2.5.1 逐项对照见 `LAUNCHOS-COMPARISON.md`。
-- **后续改进**：DOM `wheel` 无 `phase/momentumPhase`，启发式无法像原生一样获得硬件手势 ID；后续可在 macOS Rust 侧加只读 `NSEvent` 相位桥接进一步锁定“一物理手势最多一页”。
+- **验证**：Vitest 66/66（wheel 8 + nativeWheel 4，新增噪声尾、反向抖动、持续反向新滑动、连续两滑到第三页）；E2E 80/80 使用逐帧真实像素轨迹：一次带噪声惯性尾的滑动只停在第 2 页，紧接着第二次滑动（无 220ms 等待）到达第 3 页。真实 Tauri 0.3.0 重新构建并重启（含只读 NSEvent 相位桥）验证通过（DMG SHA-256 `51b24729d1ec3c20ece8734c855e9ebeb9491f659ecc09898c998488426976a6`）；LaunchOS 2.5.1 逐项对照见 `LAUNCHOS-COMPARISON.md`。
+- **原生相位兜底（后续追加）**：`src-tauri/src/wheel_phase.rs` 用只读本地 `NSEvent` 监听 scrollWheel 的 `phase/momentumPhase`，只转发 `finger-began/finger-ended/momentum-began/momentum-ended` 相位，不消费系统事件；`nativeWheel.ts` 以一次手指按下到抬起为一轮，`fired` 后同一轮无论划多长/如何加速都返回 0，惯性阶段忽略，只有新的 `finger-began` 才开启下一页。手指结束后短暂阻断 fallback 误吃尾事件，鼠标/浏览器继续走波形状态机。Vitest 新增 4 项、Rust 新增 3 项相位转换单测，合计 Vitest 66、Rust 39。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 

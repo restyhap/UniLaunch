@@ -1,5 +1,7 @@
 mod apps;
 mod gesture;
+#[cfg(target_os = "macos")]
+mod wheel_phase;
 mod state;
 
 use serde::Serialize;
@@ -480,6 +482,8 @@ pub fn run() {
             register_startup_hotkey(&handle);
             gesture::initialize(handle.clone(), gesture_enabled, gesture_config_dir);
             setup_tray(app)?;
+            #[cfg(target_os = "macos")]
+            wheel_phase::install(handle.clone());
             #[cfg(target_os = "macos")]
             {
                 // 显式保持 Regular：应用隐藏窗口后仍常驻 Dock / Sidebar 底栏，可再次点击图标切换。
