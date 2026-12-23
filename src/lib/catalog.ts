@@ -259,6 +259,12 @@ export function buildCatalogView(apps: readonly AppEntry[], settings: Settings):
   const emittedFolders = new Set<string>();
   const emittedApps = new Set<string>();
   const items: ShelfItem[] = [];
+  // 只有顺序表里明确写了文件夹 token 时，文件夹位置才完全由该 token 决定；
+  // 其成员 app token 不再抢先输出文件夹（否则文件夹向后拖过自己的成员时会看起来没动）。
+  const explicitFolderTokens =
+    settings.sortBy === 'custom'
+      ? new Set(settings.customOrder.filter((token) => customById.has(token)))
+      : new Set<string>();
   const emitFolder = (folder: FolderItem): void => {
     if (emittedFolders.has(folder.id)) {
       return;
@@ -275,7 +281,10 @@ export function buildCatalogView(apps: readonly AppEntry[], settings: Settings):
     }
     const folder = customByApp.get(app.id);
     if (folder) {
-      emitFolder(folder);
+      if (!explicitFolderTokens.has(folder.id)) {
+        // 旧版配置没有文件夹 token：沿用「首个成员出现的位置」摆放文件夹。
+        emitFolder(folder);
+      }
       return;
     }
     emittedApps.add(app.id);

@@ -1,4 +1,5 @@
-import type { CSSProperties, DragEvent, MouseEvent } from 'react';
+import { useRef } from 'react';
+import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { FolderPlus, X } from 'lucide-react';
 import type { FolderItem } from '../lib/catalog';
 import type { LayoutMetrics } from '../lib/layout';
@@ -41,8 +42,19 @@ interface LauncherGridProps {
   onHide: (entry: GridEntry) => void;
   onDragStart: (entry: GridEntry) => void;
   onDragOver: (entry: GridEntry, mode: DropMode) => void;
+  onDragLeave: () => void;
   onDrop: (entry: GridEntry, mode: DropMode) => void;
   onDragEnd: () => void;
+}
+
+interface DragSession {
+  pointerId: number;
+  source: GridEntry;
+  startX: number;
+  startY: number;
+  active: boolean;
+  targetId: string | null;
+  mode: DropMode | null;
 }
 
 /**
@@ -50,11 +62,12 @@ interface LauncherGridProps {
  * 文件夹拖动只做排序（按目标中线分前后），避免文件夹拖到文件夹上被误当成合并。
  */
 function resolveDropMode(
-  event: DragEvent<HTMLDivElement>,
-  draggingKind: 'app' | 'folder' | null,
+  clientX: number,
+  targetElement: HTMLElement,
+  draggingKind: 'app' | 'folder',
 ): DropMode {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+  const rect = targetElement.getBoundingClientRect();
+  const ratio = (clientX - rect.left) / Math.max(1, rect.width);
   if (draggingKind === 'folder') {
     return ratio < 0.5 ? 'before' : 'after';
   }
@@ -82,15 +95,119 @@ export function LauncherGrid({
   onHide,
   onDragStart,
   onDragOver,
+  onDragLeave,
   onDrop,
   onDragEnd,
 }: LauncherGridProps) {
+  const dragRef = useRef<DragSession | null>(null);
+  const suppressClickRef = useRef(false);
+
   const gridStyle: CssVars = {
     '--cols': layout.cols,
     '--icon-size': `${layout.icon}px`,
     '--cell-w': `${layout.cellW}px`,
     '--col-gap': `${layout.colGap}px`,
     '--row-gap': `${layout.rowGap}px`,
+  };
+
+  const beginPointerDrag = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    entry: GridEntry,
+    canDrag: boolean,
+  ): void => {
+    if (!canDrag || event.button !== 0) {
+      return;
+    }
+    suppressClickRef.current = false;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      source: entry,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      targetId: null,
+      mode: null,
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 某些内嵌 WebView 可能不支持 pointer capture；window 坐标仍可兜底。
+    }
+  };
+
+  const movePointerDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (!drag.active) {
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (Math.hypot(dx, dy) < 6) {
+        return;
+      }
+      drag.active = true;
+      suppressClickRef.current = true;
+      onDragStart(drag.source);
+    }
+    event.preventDefault();
+    const gridElement = event.currentTarget.closest('.launcher-grid');
+    const element = document.elementFromPoint(event.clientX, event.clientY);
+    const tileElement =
+      element instanceof Element ? element.closest<HTMLElement>('.tile[data-tile-id]') : null;
+    const inSameGrid = tileElement?.closest('.launcher-grid') === gridElement;
+    const targetId = inSameGrid ? tileElement?.dataset.tileId ?? null : null;
+    const targetEntry =
+      targetId && targetId !== drag.source.id
+        ? entries.find((entry) => entry.id === targetId) ?? null
+        : null;
+    if (targetEntry && tileElement) {
+      const mode = resolveDropMode(event.clientX, tileElement, drag.source.kind);
+      if (drag.targetId !== targetEntry.id || drag.mode !== mode) {
+        drag.targetId = targetEntry.id;
+        drag.mode = mode;
+        onDragOver(targetEntry, mode);
+      }
+      return;
+    }
+    if (drag.targetId !== null) {
+      drag.targetId = null;
+      drag.mode = null;
+      onDragLeave();
+    }
+  };
+
+  const endPointerDrag = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean): void => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // 忽略未捕获的 pointerId。
+    }
+    if (!drag.active) {
+      return;
+    }
+    event.preventDefault();
+    const target = drag.targetId
+      ? entries.find((entry) => entry.id === drag.targetId) ?? null
+      : null;
+    if (commit && target && drag.mode) {
+      onDrop(target, drag.mode);
+    } else {
+      onDragEnd();
+    }
+  };
+
+  const handleTileClick = (entry: GridEntry): void => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    onActivate(entry);
   };
 
   return (
@@ -104,40 +221,13 @@ export function LauncherGrid({
         const canDrag =
           draggableApps &&
           (entry.kind === 'app' || (entry.kind === 'folder' && entry.folder?.custom === true));
-        const draggingEntry = draggingId ? entries.find((candidate) => candidate.id === draggingId) : null;
-        const draggingKind = draggingEntry?.kind ?? null;
         const isDropTarget = dropTarget?.id === entry.id && draggingId !== null && draggingId !== entry.id;
         const activeDropMode = isDropTarget ? dropTarget.mode : null;
-        const canAcceptDrop = draggingId !== null && draggingId !== entry.id;
         const isLaunching = launchingId !== null && entry.kind === 'app' && entry.app?.id === launchingId;
         const slotStyle: CssVars = { '--i': Math.min(index, 12) };
         const label = entry.kind === 'folder'
           ? `文件夹 ${entry.label}，${entry.folder?.apps.length ?? 0} 个应用`
           : `打开 ${entry.label}${entry.badge ? `，位于${entry.badge}` : ''}`;
-
-        const dragHandlers = canDrag
-          ? {
-              onDragStart: (event: DragEvent<HTMLDivElement>) => {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', entry.id);
-                onDragStart(entry);
-              },
-              onDragEnd: () => onDragEnd(),
-            }
-          : {};
-        const dropHandlers = canAcceptDrop
-          ? {
-              onDragOver: (event: DragEvent<HTMLDivElement>) => {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = 'move';
-                onDragOver(entry, resolveDropMode(event, draggingKind));
-              },
-              onDrop: (event: DragEvent<HTMLDivElement>) => {
-                event.preventDefault();
-                onDrop(entry, resolveDropMode(event, draggingKind));
-              },
-            }
-          : {};
 
         return (
           <div
@@ -148,7 +238,9 @@ export function LauncherGrid({
             style={slotStyle}
           >
             <div
-              className={`tile ${draggingId === entry.id ? 'is-dragging' : ''}`}
+              className={`tile ${canDrag ? 'is-draggable' : ''} ${
+                draggingId === entry.id ? 'is-dragging' : ''
+              }`}
               role="button"
               tabIndex={0}
               data-grid-index={index}
@@ -156,8 +248,11 @@ export function LauncherGrid({
               data-kind={entry.kind}
               aria-label={label}
               title={entry.badge ? `${entry.label} · ${entry.badge}` : entry.label}
-              draggable={canDrag}
-              onClick={() => onActivate(entry)}
+              onPointerDown={(event) => beginPointerDrag(event, entry, canDrag)}
+              onPointerMove={movePointerDrag}
+              onPointerUp={(event) => endPointerDrag(event, true)}
+              onPointerCancel={(event) => endPointerDrag(event, false)}
+              onClick={() => handleTileClick(entry)}
               onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -170,8 +265,6 @@ export function LauncherGrid({
                   onActivate(entry);
                 }
               }}
-              {...dragHandlers}
-              {...dropHandlers}
             >
               <span className="tile-icon-wrap">
                 {entry.kind === 'folder' && entry.folder ? (

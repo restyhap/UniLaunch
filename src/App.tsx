@@ -972,6 +972,10 @@ export default function App() {
     );
   }
 
+  function handleDragLeave(): void {
+    setDropTarget(null);
+  }
+
   function handleDragEnd(): void {
     setDraggingId(null);
     setDropTarget(null);
@@ -1344,6 +1348,7 @@ export default function App() {
     onHide: hideApplication,
     onDragStart: handleDragStart,
     onDragOver: handleDragOver,
+    onDragLeave: handleDragLeave,
     onDrop: handleDrop,
     onDragEnd: handleDragEnd,
   };

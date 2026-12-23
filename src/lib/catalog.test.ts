@@ -147,6 +147,21 @@ describe('buildCatalogView · default flat + custom folders', () => {
     expect(view.appCount).toBe(APPS.length);
   });
 
+  it('places a legacy folder (no folder token) at its first member position in custom order', () => {
+    const settings = withSettings({
+      sortBy: 'custom',
+      customFolders: [{ id: 'custom:media', name: '影音组', appIds: ['figma', 'spotify'] }],
+      customOrder: ['safari', 'vscode', 'figma', 'xcode', 'spotify'],
+    });
+    const view = buildCatalogView(APPS, settings);
+    expect(view.items.slice(0, 4).map((item) => item.id)).toEqual([
+      'safari',
+      'vscode',
+      'custom:media',
+      'xcode',
+    ]);
+  });
+
   it('honors explicit folder tokens in customOrder so folders can be reordered freely', () => {
     const settings = withSettings({
       sortBy: 'custom',
@@ -156,6 +171,21 @@ describe('buildCatalogView · default flat + custom folders', () => {
     const view = buildCatalogView(APPS, settings);
     const topIds = view.items.slice(0, 3).map((item) => item.id);
     expect(topIds).toEqual(['safari', 'custom:media', 'raycast']);
+  });
+
+  it('keeps explicit folder token authoritative even when member app tokens appear earlier', () => {
+    const settings = withSettings({
+      sortBy: 'custom',
+      customFolders: [{ id: 'custom:media', name: '影音组', appIds: ['figma', 'spotify'] }],
+      // 文件夹 token 在成员 token 和 raycast 之后：不能被 figma/spotify 抢先渲染到前面。
+      customOrder: ['figma', 'spotify', 'safari', 'raycast', 'custom:media'],
+    });
+    const view = buildCatalogView(APPS, settings);
+    expect(view.items.slice(0, 3).map((item) => item.id)).toEqual([
+      'safari',
+      'raycast',
+      'custom:media',
+    ]);
   });
 
   it('suggests a folder name from application characteristics', () => {

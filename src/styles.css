@@ -807,6 +807,16 @@ select:focus-visible {
   outline: none;
   user-select: none;
   -webkit-user-select: none;
+  /* 自定义指针拖拽：避免 WebKit 把拖动解释为文本选择或页面滑动。 */
+  touch-action: none;
+}
+
+.tile.is-draggable {
+  cursor: grab;
+}
+
+.tile.is-dragging {
+  cursor: grabbing;
 }
 
 .tile-icon-wrap {
