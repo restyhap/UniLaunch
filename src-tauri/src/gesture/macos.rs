@@ -412,3 +412,17 @@ pub fn open_trackpad_settings() -> Result<(), String> {
         .map(|_| ())
         .map_err(|err| format!("无法打开触控板设置：{err}"))
 }
+
+/// 应用退出时调用：停止监听，并把接管前的系统默认四指手势精确恢复。
+pub fn on_app_exit() {
+    let _control = lock_control();
+    stop_listener();
+    let config_dir = lock_runtime().config_dir.clone();
+    if let Some(dir) = config_dir.as_deref() {
+        if system_gestures::takeover_active(dir) {
+            if let Err(err) = system_gestures::restore(dir) {
+                eprintln!("[unilaunch] 退出时恢复系统默认四指手势失败：{err}");
+            }
+        }
+    }
+}

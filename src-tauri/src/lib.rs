@@ -346,7 +346,7 @@ fn install_app_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // 再次启动可执行文件时，把已有实例唤到前台，而不是开第二个托盘图标。
             show_main_window(app);
@@ -415,6 +415,13 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running UniLaunch");
+        .build(tauri::generate_context!())
+        .expect("error while building UniLaunch");
+
+    // 正常退出（⌘Q、托盘退出、quit_app 命令）时恢复接管前的系统默认四指手势。
+    app.run(|_app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            gesture::on_app_exit();
+        }
+    });
 }

@@ -82,3 +82,8 @@ pub fn restore_system_gestures() -> Result<GestureStatus, String> {
 pub fn open_trackpad_settings() -> Result<(), String> {
     platform::open_trackpad_settings()
 }
+
+/// 应用退出时恢复系统默认四指手势（非 macOS 为 no-op）。
+pub fn on_app_exit() {
+    platform::on_app_exit();
+}

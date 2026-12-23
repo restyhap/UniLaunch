@@ -24,7 +24,10 @@ const DOCK_DOMAIN: &str = "com.apple.dock";
 const BACKUP_FILE_NAME: &str = "gesture_system_backup.json";
 
 pub struct ManagedGesture {
+    /// `com.apple.AppleMultitouchTrackpad` 等偏好域里的键名。
     pub key: &'static str,
+    /// 内核事件状态驱动（NXOpenEventStatus）接受的手势属性名；与 defaults 键名不同。
+    pub kernel_key: &'static str,
     pub dock_keys: &'static [&'static str],
     pub label: &'static str,
 }
@@ -33,11 +36,13 @@ pub struct ManagedGesture {
 pub const MANAGED_GESTURES: [ManagedGesture; 2] = [
     ManagedGesture {
         key: "TrackpadFourFingerPinchGesture",
+        kernel_key: "com.apple.trackpad.fourFingerPinchSwipeGesture",
         dock_keys: &["showLaunchpadGestureEnabled"],
         label: "系统「App」手势（四指捏拢）",
     },
     ManagedGesture {
         key: "TrackpadFiveFingerPinchGesture",
+        kernel_key: "com.apple.trackpad.fiveFingerPinchSwipeGesture",
         dock_keys: &["showDesktopGestureEnabled"],
         label: "系统「显示桌面」手势（四指张开）",
     },
@@ -144,6 +149,18 @@ fn set_kernel_property(key: &str, value: i64) -> bool {
 fn restart_dock() {
     // Dock 只在启动时读取部分 dock 偏好；重启一次让接管/恢复立即生效（Dock 会自动重新拉起）。
     let _ = Command::new("/usr/bin/killall").arg("Dock").status();
+}
+
+fn post_change_notifications() {
+    // 与系统设置修改手势后相同的域变更通知，促使相关进程重新读取触控板偏好。
+    for name in [
+        "com.apple.AppleMultitouchTrackpadDomainDidChangeNotification",
+        "com.apple.AppleMenuGesturesDidChangeNotification",
+    ] {
+        let _ = Command::new("/usr/bin/notifyutil")
+            .args(["-p", name])
+            .output();
+    }
 }
 
 /// 仅依据读取到的开关状态生成冲突列表（纯函数，便于单测）。
@@ -256,8 +273,9 @@ pub fn takeover(config_dir: &Path) -> Result<(), String> {
                 }
             }
         }
-        // 立即在事件状态驱动里生效；失败时仍由 defaults + Dock 重启兜底。
-        let _ = set_kernel_property(gesture.key, 0);
+        // 立即在事件状态驱动里生效；注意 NX 事件状态接受的是
+        // com.apple.trackpad.fourFingerPinchSwipeGesture 这样的内核属性名（不是 defaults 键名）。
+        let _ = set_kernel_property(gesture.kernel_key, 0);
     }
 
     if let Some(error) = first_error {
@@ -265,6 +283,7 @@ pub fn takeover(config_dir: &Path) -> Result<(), String> {
         let _ = restore(config_dir);
         return Err(error);
     }
+    post_change_notifications();
     restart_dock();
     Ok(())
 }
@@ -302,9 +321,10 @@ pub fn restore(config_dir: &Path) -> Result<(), String> {
             .find(|entry| entry.domain == TRACKPAD_DOMAINS[0] && entry.key == gesture.key)
             .and_then(|entry| entry.value)
             .unwrap_or(DEFAULT_ON_VALUE);
-        let _ = set_kernel_property(gesture.key, original);
+        let _ = set_kernel_property(gesture.kernel_key, original);
     }
 
+    post_change_notifications();
     restart_dock();
 
     if let Some(error) = first_error {

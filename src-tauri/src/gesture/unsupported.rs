@@ -47,3 +47,5 @@ pub fn restore_system_gestures() -> Result<GestureStatus, String> {
 pub fn open_trackpad_settings() -> Result<(), String> {
     Err("仅 macOS 支持打开触控板设置".to_string())
 }
+
+pub fn on_app_exit() {}
