@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
-import { ChevronLeft, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
+import { RefreshCw, Search, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
 import {
   formatError,
   getGestureStatus,
@@ -47,7 +47,7 @@ import { SettingsDrawer } from './components/SettingsDrawer';
 import { Toasts } from './components/Toasts';
 
 type CssVars = CSSProperties & Record<`--${string}`, string | number>;
-type ViewMode = 'pages' | 'search' | 'folder' | 'empty';
+type ViewMode = 'pages' | 'search' | 'empty';
 
 interface ContextMenuState {
   x: number;
@@ -125,7 +125,13 @@ function shelfToGridEntry(item: ShelfItem): GridEntry {
 }
 
 function focusGridTile(index: number): void {
-  const selector = `.pages-slide.is-active [data-grid-index="${index}"], .search-view [data-grid-index="${index}"], .folder-view [data-grid-index="${index}"]`;
+  // 文件夹弹窗优先：背景页面仍挂载在 DOM 中，但键盘焦点必须落在最上层弹窗内。
+  const folderTile = document.querySelector<HTMLElement>(`.folder-modal-card [data-grid-index="${index}"]`);
+  if (folderTile) {
+    folderTile.focus();
+    return;
+  }
+  const selector = `.pages-slide.is-active [data-grid-index="${index}"], .search-view [data-grid-index="${index}"]`;
   document.querySelector<HTMLElement>(selector)?.focus();
 }
 
@@ -144,6 +150,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const [folderDragOutside, setFolderDragOutside] = useState(false);
+  const [mountedPages, setMountedPages] = useState<Set<number>>(() => new Set([0]));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [renameTarget, setRenameTarget] = useState<AppEntry | null>(null);
@@ -165,7 +173,11 @@ export default function App() {
   });
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const folderCardRef = useRef<HTMLDivElement>(null);
   const pendingFocusRef = useRef<number | null>(null);
+  // 从文件夹弹窗拖出应用后弹窗会立即卸载，浏览器随后补发的 click 可能落到背景图块上；
+  // 只拦截这一次补发的 click，下一次 pointerdown 会立即解除。
+  const suppressSyntheticClickRef = useRef(false);
   const initialFocusRef = useRef(false);
   const scanningRef = useRef(false);
   const launchBusyRef = useRef(false);
@@ -418,6 +430,7 @@ export default function App() {
         return;
       }
       setQuery('');
+      setFolderDragOutside(false);
       setOpenFolderId(null);
       setContextMenu(null);
       window.requestAnimationFrame(() => searchInputRef.current?.focus());
@@ -464,6 +477,21 @@ export default function App() {
     ],
   );
 
+  const folderLayout = useMemo(
+    () =>
+      computeLayout(
+        Math.max(320, Math.min(viewport.width - 72, 760)),
+        Math.max(360, Math.min(viewport.height - 180, 620)),
+        {
+          iconSize: settings.iconSize,
+          columns: 'auto',
+          rows: 'auto',
+          showLabels: settings.showLabels,
+        },
+      ),
+    [viewport.width, viewport.height, settings.iconSize, settings.showLabels],
+  );
+
   const effectiveTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
 
   const view = useMemo(() => buildCatalogView(apps ?? [], settings), [apps, settings]);
@@ -486,11 +514,9 @@ export default function App() {
       ? 'empty'
       : query.trim().length > 0
         ? 'search'
-        : activeFolder
-          ? 'folder'
-          : view.items.length === 0
-            ? 'empty'
-            : 'pages';
+        : view.items.length === 0
+          ? 'empty'
+          : 'pages';
 
   const pageEntriesList = useMemo<GridEntry[][]>(
     () =>
@@ -517,7 +543,58 @@ export default function App() {
       })),
     [searchHits],
   );
-  const gridEntries = mode === 'search' ? searchEntries : mode === 'folder' ? folderEntries : pageEntries;
+  const gridEntries = mode === 'search' ? searchEntries : pageEntries;
+
+  // 首屏只挂载当前页；翻页时同步挂载目标页，剩余页面等真正空闲时再预挂载。
+  // 这样首次显示只解码/布局当前页图标，也不会在用户翻页动画进行中批量渲染其它页造成掉帧。
+  const mountPage = useCallback((target: number, count: number): void => {
+    if (target < 0 || target >= count) {
+      return;
+    }
+    setMountedPages((previous) => {
+      if (previous.has(target)) {
+        return previous;
+      }
+      const next = new Set(previous);
+      next.add(target);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    mountPage(safePage, totalPages);
+  }, [safePage, totalPages, mountPage]);
+
+  useEffect(() => {
+    if (mountedPages.size >= totalPages) {
+      return;
+    }
+    const mountAll = (): void => {
+      // 低优先级预挂载其余页面，避免空闲渲染反过来阻塞悬停/翻页动画。
+      startTransition(() => {
+        setMountedPages((previous) => {
+          if (previous.size >= totalPages) {
+            return previous;
+          }
+          const next = new Set(previous);
+          for (let index = 0; index < totalPages; index += 1) {
+            next.add(index);
+          }
+          return next;
+        });
+      });
+    };
+    const idleApi = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      const idleHandle = idleApi.requestIdleCallback(mountAll, { timeout: 900 });
+      return () => idleApi.cancelIdleCallback?.(idleHandle);
+    }
+    const timer = window.setTimeout(mountAll, 320);
+    return () => window.clearTimeout(timer);
+  }, [mountedPages.size, totalPages]);
 
   useEffect(() => {
     if (page !== safePage) {
@@ -527,6 +604,7 @@ export default function App() {
 
   useEffect(() => {
     if (openFolderId !== null && activeFolder === null) {
+      setFolderDragOutside(false);
       setOpenFolderId(null);
     }
   }, [openFolderId, activeFolder]);
@@ -560,9 +638,10 @@ export default function App() {
       if (clamped === safePage) {
         return;
       }
+      mountPage(clamped, totalPages);
       setPage(clamped);
     },
-    [safePage, totalPages],
+    [safePage, totalPages, mountPage],
   );
 
   function focusAbsoluteItem(absoluteIndex: number): void {
@@ -570,6 +649,7 @@ export default function App() {
     const targetIndex = absoluteIndex % layout.pageSize;
     if (targetPage !== safePage) {
       pendingFocusRef.current = targetIndex;
+      mountPage(targetPage, totalPages);
       setPage(targetPage);
     } else {
       focusGridTile(targetIndex);
@@ -598,12 +678,14 @@ export default function App() {
         const itemPage = Math.floor(index / layout.pageSize);
         if (itemPage !== safePage) {
           pendingFocusRef.current = 0;
+          mountPage(itemPage, totalPages);
           setPage(itemPage);
         } else {
           pendingFocusRef.current = index % layout.pageSize;
         }
       }
     }
+    setFolderDragOutside(false);
     setOpenFolderId(null);
   }
 
@@ -652,6 +734,7 @@ export default function App() {
     if (entry.kind === 'folder' && entry.folder) {
       pendingFocusRef.current = 0;
       setQuery('');
+      setFolderDragOutside(false);
       setOpenFolderId(entry.folder.id);
       setContextMenu(null);
       return;
@@ -743,6 +826,27 @@ export default function App() {
     setRenameTarget(null);
   }
 
+  /**
+   * 取当前顺序表的稳定底稿：已处于自定义排序时直接沿用 customOrder，
+   * 保留被文件夹藏起来的成员 token 的原位置；只有从默认排序首次切换时才由当前视图展开生成。
+   */
+  function currentOrderBase(): string[] {
+    const viewTokens = orderedViewTokens(view);
+    if (settings.sortBy === 'custom' && settings.customOrder.length > 0) {
+      const base = [...settings.customOrder];
+      const seen = new Set(base);
+      for (const token of viewTokens) {
+        if (!seen.has(token)) {
+          base.push(token);
+          seen.add(token);
+        }
+      }
+      return base;
+    }
+    const tail = settings.customOrder.filter((token) => !viewTokens.includes(token));
+    return [...viewTokens, ...tail];
+  }
+
   function saveNewFolder(name: string): void {
     const pending = pendingFolder;
     if (!pending) {
@@ -753,20 +857,19 @@ export default function App() {
       return;
     }
     const folderId = `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const withoutSource = orderedViewTokens(view).filter((id) => id !== pending.sourceId);
-    const targetIndex = withoutSource.indexOf(pending.targetId);
+    // 保留源/目标应用在 customOrder 里原本的 token 位置，只把文件夹 token 插到目标位置。
+    // 成员期间这些 token 被文件夹 claim 隐藏；拖出文件夹后会自动回到原来的位置。
+    const nextOrder = currentOrderBase();
+    const targetIndex = nextOrder.indexOf(pending.targetId);
     if (targetIndex >= 0) {
-      // 目标应用之后保留成员 token 供以后解散/排序回退，同时把新文件夹 token 插到目标位置。
-      withoutSource.splice(targetIndex + 1, 0, pending.sourceId);
-      withoutSource.splice(targetIndex, 0, folderId);
+      nextOrder.splice(targetIndex, 0, folderId);
     } else {
-      withoutSource.push(folderId, pending.targetId, pending.sourceId);
+      nextOrder.push(folderId);
     }
-    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
     setSettings((previous) => ({
       ...previous,
       sortBy: 'custom',
-      customOrder: [...withoutSource, ...tail],
+      customOrder: nextOrder,
       customFolders: [
         ...previous.customFolders,
         {
@@ -965,25 +1068,24 @@ export default function App() {
   function handleDragEnd(): void {
     setDraggingId(null);
     setDropTarget(null);
+    setFolderDragOutside(false);
   }
 
   function reorderByToken(sourceToken: string, targetToken: string, mode: DropMode): void {
     if (mode === 'combine') {
       return;
     }
-    const order = orderedViewTokens(view);
-    const withoutSource = order.filter((id) => id !== sourceToken);
+    const withoutSource = currentOrderBase().filter((id) => id !== sourceToken);
     const targetIndex = withoutSource.indexOf(targetToken);
     if (targetIndex < 0) {
       return;
     }
     const insertAt = mode === 'before' ? targetIndex : targetIndex + 1;
     withoutSource.splice(insertAt, 0, sourceToken);
-    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
     setSettings((previous) => ({
       ...previous,
       sortBy: 'custom',
-      customOrder: [...withoutSource, ...tail],
+      customOrder: withoutSource,
     }));
   }
 
@@ -991,6 +1093,7 @@ export default function App() {
     const sourceId = draggingId;
     setDraggingId(null);
     setDropTarget(null);
+    setFolderDragOutside(false);
     if (!sourceId || sourceId === entry.id || apps === null) {
       return;
     }
@@ -1020,12 +1123,11 @@ export default function App() {
       if (entry.folder.apps.some((app) => app.id === sourceId)) {
         return;
       }
-      const order = orderedViewTokens(view);
-      const tail = settings.customOrder.filter((id) => !order.includes(id));
+      const order = currentOrderBase();
       setSettings((previous) => ({
         ...previous,
         sortBy: 'custom',
-        customOrder: [...order, ...tail],
+        customOrder: order,
         customFolders: previous.customFolders.map((folder) =>
           folder.id === entry.folder?.id && !folder.appIds.includes(sourceId)
             ? { ...folder, appIds: [...folder.appIds, sourceId] }
@@ -1055,6 +1157,104 @@ export default function App() {
     }
 
     reorderByToken(sourceId, entry.id, mode);
+  }
+
+  function handleFolderDrop(entry: GridEntry, mode: DropMode): void {
+    const sourceId = draggingId;
+    setDraggingId(null);
+    setDropTarget(null);
+    setFolderDragOutside(false);
+    if (!sourceId || sourceId === entry.id || !activeFolder || mode === 'combine') {
+      return;
+    }
+    const folderId = activeFolder.id;
+    setSettings((previous) => {
+      const folder = previous.customFolders.find((item) => item.id === folderId);
+      if (!folder) {
+        return previous;
+      }
+      const ids = [...folder.appIds];
+      const from = ids.indexOf(sourceId);
+      if (from < 0 || !ids.includes(entry.id)) {
+        return previous;
+      }
+      ids.splice(from, 1);
+      const targetIndex = ids.indexOf(entry.id);
+      ids.splice(mode === 'before' ? targetIndex : targetIndex + 1, 0, sourceId);
+      return {
+        ...previous,
+        customFolders: previous.customFolders.map((item) =>
+          item.id === folderId ? { ...item, appIds: ids } : item,
+        ),
+      };
+    });
+  }
+
+  function handleFolderDragPointerMove(
+    clientX: number,
+    clientY: number,
+    hasTileTarget: boolean,
+  ): void {
+    if (draggingId === null || !activeFolder) {
+      return;
+    }
+    const card = folderCardRef.current;
+    if (!card) {
+      return;
+    }
+    const rect = card.getBoundingClientRect();
+    const outside =
+      !hasTileTarget &&
+      (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom);
+    setFolderDragOutside((previous) => (previous === outside ? previous : outside));
+  }
+
+  function handleFolderDropOutside(source: GridEntry, clientX: number, clientY: number): void {
+    setDraggingId(null);
+    setDropTarget(null);
+    setFolderDragOutside(false);
+    if (source.kind !== 'app' || !activeFolder) {
+      return;
+    }
+    const card = folderCardRef.current;
+    if (card) {
+      const rect = card.getBoundingClientRect();
+      const inside =
+        clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+      if (inside) {
+        return;
+      }
+    }
+    suppressSyntheticClickRef.current = true;
+    const folderId = activeFolder.id;
+    const folderName = activeFolder.name;
+    const appId = source.id;
+    const label = source.label;
+    setSettings((previous) => {
+      const folder = previous.customFolders.find((item) => item.id === folderId);
+      if (!folder || !folder.appIds.includes(appId)) {
+        return previous;
+      }
+      const remaining = folder.appIds.filter((id) => id !== appId);
+      if (remaining.length === 0) {
+        return {
+          ...previous,
+          customFolders: previous.customFolders.filter((item) => item.id !== folderId),
+          customOrder: previous.customOrder.filter((token) => token !== folderId),
+        };
+      }
+      return {
+        ...previous,
+        customFolders: previous.customFolders.map((item) =>
+          item.id === folderId ? { ...item, appIds: remaining } : item,
+        ),
+      };
+    });
+    setOpenFolderId(null);
+    pushToast({
+      tone: 'success',
+      message: `已将「${label}」移出文件夹「${folderName}」，并回到原位置`,
+    });
   }
 
   function handleDragOverEvent(event: React.DragEvent<HTMLElement>): void {
@@ -1088,6 +1288,7 @@ export default function App() {
   function handleStageWheel(event: ReactWheelEvent<HTMLElement>): void {
     if (
       mode !== 'pages' ||
+      activeFolder !== null ||
       settingsOpen ||
       contextMenu !== null ||
       renameTarget !== null ||
@@ -1181,6 +1382,37 @@ export default function App() {
       return;
     }
     if (mod || event.altKey) {
+      return;
+    }
+
+    if (openFolderId !== null && activeFolder) {
+      const count = folderEntries.length;
+      const activeTile = target?.closest<HTMLElement>('.folder-modal-card [data-grid-index]') ?? null;
+      const activeIndex = activeTile ? Number(activeTile.dataset.gridIndex) : -1;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (count === 0) {
+          return;
+        }
+        if (activeIndex < 0) {
+          focusGridTile(0);
+          return;
+        }
+        const deltaX = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const deltaY = event.key === 'ArrowDown' ? folderLayout.cols : event.key === 'ArrowUp' ? -folderLayout.cols : 0;
+        const next = activeIndex + deltaX + deltaY;
+        if (next >= 0 && next < count) {
+          focusGridTile(next);
+        }
+        return;
+      }
+      if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        if (count > 0) {
+          focusGridTile(event.key === 'Home' ? 0 : count - 1);
+        }
+        return;
+      }
       return;
     }
 
@@ -1307,6 +1539,25 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
+  useEffect(() => {
+    const handleClick = (event: MouseEvent): void => {
+      if (suppressSyntheticClickRef.current) {
+        suppressSyntheticClickRef.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    const handlePointerDown = (): void => {
+      suppressSyntheticClickRef.current = false;
+    };
+    window.addEventListener('click', handleClick, true);
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    return () => {
+      window.removeEventListener('click', handleClick, true);
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+    };
+  }, []);
+
   // ---------------------------------------------------------------------------
   // 渲染
   // ---------------------------------------------------------------------------
@@ -1356,7 +1607,7 @@ export default function App() {
         />
       ) : (
         <>
-          <header className="topbar">
+          <header className="topbar" inert={activeFolder !== null}>
             <div className="topbar-left">
               <div className="brand-chip">
                 <BrandMark size={24} />
@@ -1385,7 +1636,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="stage" onWheel={handleStageWheel} onClick={handleStageClick}>
+          <main className="stage" inert={activeFolder !== null} onWheel={handleStageWheel} onClick={handleStageClick}>
             {mode === 'pages' ? (
               <div className="pages-view">
                 <div
@@ -1400,12 +1651,14 @@ export default function App() {
                       aria-hidden={index !== safePage}
                       inert={index !== safePage}
                     >
-                      <LauncherGrid
-                        {...gridProps}
-                        entries={entries}
-                        draggableApps={index === safePage}
-                        animateIn
-                      />
+                      {mountedPages.has(index) ? (
+                        <LauncherGrid
+                          {...gridProps}
+                          entries={entries}
+                          draggableApps={index === safePage}
+                          animateIn={false}
+                        />
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -1433,36 +1686,6 @@ export default function App() {
                     </button>
                   </div>
                 )}
-              </div>
-            ) : null}
-
-            {mode === 'folder' && activeFolder ? (
-              <div className="folder-view" key={activeFolder.id}>
-                <div className="folder-head">
-                  <button
-                    type="button"
-                    className="glass-button folder-back"
-                    onClick={closeFolder}
-                    aria-label="返回上一级"
-                    title="返回 (Esc)"
-                  >
-                    <ChevronLeft size={20} aria-hidden="true" />
-                  </button>
-                  <div className="folder-title-group">
-                    <h2 className="folder-title">{activeFolder.name}</h2>
-                    <p className="folder-count">{activeFolder.apps.length} 个应用</p>
-                  </div>
-                </div>
-                <div className="folder-scroll">
-                  <div className="folder-grid-wrap">
-                    <LauncherGrid
-                      {...gridProps}
-                      entries={folderEntries}
-                      draggableApps={false}
-                      animateIn
-                    />
-                  </div>
-                </div>
               </div>
             ) : null}
 
@@ -1494,7 +1717,7 @@ export default function App() {
             ) : null}
           </main>
 
-          <footer className="footer">
+          <footer className="footer" inert={activeFolder !== null}>
             {mode === 'pages' && totalPages > 1 ? (
               <div className="pager" role="group" aria-label="分页">
                 {Array.from({ length: totalPages }, (_, index) => {
@@ -1524,9 +1747,6 @@ export default function App() {
                   : '按 Esc 清空搜索'}
               </p>
             ) : null}
-            {mode === 'folder' ? (
-              <p className="footer-hint">Esc 返回 · ↑ ↓ ← → 移动 · 右键可管理</p>
-            ) : null}
             {scanning && ready ? (
               <span className="scan-pill" role="status">
                 <RefreshCw size={12} className="is-spinning" aria-hidden="true" />
@@ -1534,6 +1754,75 @@ export default function App() {
               </span>
             ) : null}
           </footer>
+
+          {activeFolder ? (
+            <div
+              className={`folder-modal-layer ${folderDragOutside ? 'is-drag-out' : ''}`}
+              role="presentation"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  closeFolder();
+                }
+              }}
+            >
+              <div
+                ref={folderCardRef}
+                className={`folder-modal-card ${folderDragOutside ? 'is-drop-out' : ''}`}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="folder-modal-title"
+                key={activeFolder.id}
+              >
+                <div className="folder-modal-head">
+                  <div className="folder-title-group">
+                    <h2 id="folder-modal-title" className="folder-title">
+                      {activeFolder.name}
+                    </h2>
+                    <p className="folder-count">{activeFolder.apps.length} 个应用</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="glass-button folder-modal-close"
+                    onClick={closeFolder}
+                    aria-label="关闭文件夹"
+                    title="关闭 (Esc)"
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="folder-modal-scroll">
+                  <LauncherGrid
+                    layout={folderLayout}
+                    showLabels={settings.showLabels}
+                    launchingId={launchingId}
+                    draggingId={draggingId}
+                    dropTarget={dropTarget}
+                    onActivate={activateEntry}
+                    onContextMenu={handleContextMenu}
+                    onDragStart={handleDragStart}
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleFolderDrop}
+                    onDragEnd={handleDragEnd}
+                    combineEnabled={false}
+                    onDragPointerMove={handleFolderDragPointerMove}
+                    onDropOutside={handleFolderDropOutside}
+                    entries={folderEntries}
+                    draggableApps
+                    animateIn={false}
+                  />
+                </div>
+                {folderDragOutside ? null : (
+                  <p className="folder-modal-tip">拖动应用可调整顺序；把应用拖出文件夹即可移出</p>
+                )}
+              </div>
+              {folderDragOutside ? (
+                <div className="folder-drop-out-hint" role="status">
+                  松开即可移出文件夹，应用会回到原来的位置
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {settingsOpen ? (
             <SettingsDrawer

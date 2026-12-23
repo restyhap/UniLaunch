@@ -171,6 +171,15 @@ async function main() {
     await grid.waitFor({ state: 'visible', timeout: 10000 });
     ok((await page.locator('.pages-slide.is-active .tile').count()) === 48, '首页应显示 8×6=48 个位置');
     ok((await page.locator('.page-dot').count()) === 2, '57 个示例应用在 8×6 下应分 2 页');
+    const firstFrame = await page.evaluate(() => {
+      const app = document.querySelector('.app');
+      return {
+        animatedGrids: document.querySelectorAll('.launcher-grid.animate-in').length,
+        appOverflow: app ? getComputedStyle(app).overflow : '',
+      };
+    });
+    ok(firstFrame.animatedGrids === 0, '分页网格首屏不应播放逐项/整页入场动画以免掉帧');
+    ok(firstFrame.appOverflow === 'clip', '根容器应使用 overflow: clip，避免聚焦/拖拽造成横向偷滚');
     const cols = await grid.evaluate((node) => getComputedStyle(node).getPropertyValue('--cols').trim());
     ok(cols === '8', `网格 --cols 应为 8（实际 ${cols}）`);
     ok(
@@ -239,6 +248,9 @@ async function main() {
         (await page.locator('.pages-slide.is-active .tile[data-kind="app"]').count()) === 48,
       '初始默认应全部平铺，不自动生成系统文件夹',
     );
+    const initialOrder = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));
     const notionBox = await page.locator('[data-tile-id="demo-notion"]').boundingBox();
     const obsidianBox = await page.locator('[data-tile-id="demo-obsidian"]').boundingBox();
     if (!notionBox || !obsidianBox) {
@@ -327,24 +339,77 @@ async function main() {
     );
 
     await customFolderTile.click();
-    await page.locator('.folder-view').waitFor();
+    await page.locator('.folder-modal-card').waitFor();
     ok(
-      (await page.locator('.folder-view .tile').count()) === 3,
-      '自定义文件夹应包含 Notion、Obsidian、Linear 三个应用',
+      (await page.locator('.folder-modal-card .tile').count()) === 3 &&
+        (await page.locator('.folder-modal-layer').count()) === 1,
+      '点击文件夹应弹出弹窗并包含 Notion、Obsidian、Linear 三个应用',
     );
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '0');
     checks += 1;
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '1');
     checks += 1;
+    // 从文件夹弹窗内把 Notion 拖出卡片外：应删除成员并回到它原本的排序位置。
+    const notionTileInFolder = page.locator('.folder-modal-card [data-tile-id="demo-notion"]');
+    const notionTileBox = await notionTileInFolder.boundingBox();
+    if (!notionTileBox) {
+      throw new Error('找不到文件夹弹窗内的 Notion 图块');
+    }
+    await page.mouse.move(
+      notionTileBox.x + notionTileBox.width / 2,
+      notionTileBox.y + notionTileBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      notionTileBox.x + notionTileBox.width / 2 + 10,
+      notionTileBox.y + notionTileBox.height / 2,
+      { steps: 3 },
+    );
+    await page.mouse.move(36, 360, { steps: 14 });
+    await page.locator('.folder-modal-card.is-drop-out').waitFor();
+    await page.locator('.folder-drop-out-hint').waitFor();
+    ok(true, '把应用拖出文件夹卡片时应出现移出提示并弱化卡片');
+    await page.mouse.up();
+    await page.locator('.folder-modal-layer').waitFor({ state: 'detached' });
+    await page.locator('[data-tile-id="demo-notion"]').waitFor();
+    const restoredOrder = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));
+    const restoredNotion = restoredOrder.indexOf('demo-notion');
+    const initialNotion = initialOrder.indexOf('demo-notion');
+    ok(
+      restoredNotion >= 0 &&
+        restoredOrder[restoredNotion - 2] === initialOrder[initialNotion - 2] &&
+        restoredOrder[restoredNotion - 1] === initialOrder[initialNotion - 1] &&
+        restoredOrder[restoredNotion + 1] === initialOrder[initialNotion + 1],
+      `拖出文件夹的应用应按原本相对顺序插回原位置（原始前后=${initialOrder.slice(initialNotion - 1, initialNotion + 2).join(' → ')}；拖出后=${restoredOrder.slice(restoredNotion - 1, restoredNotion + 2).join(' → ')}）`,
+    );
+    await waitForSettings(
+      page,
+      (s) =>
+        s.customFolders?.[0]?.appIds?.length === 2 &&
+        !s.customFolders[0].appIds.includes('demo-notion'),
+      '拖出后文件夹成员移除并持久化',
+    );
+    await page.locator('.toast').filter({ hasText: '移出文件夹' }).waitFor();
+    ok(true, '拖出成功后应提示并关闭文件夹弹窗');
+
+    // 再次打开弹窗（剩 2 个应用），Esc 关闭后焦点回到文件夹图标。
+    await customFolderTile.click();
+    await page.locator('.folder-modal-card').waitFor();
+    ok(
+      (await page.locator('.folder-modal-card .tile').count()) === 2,
+      '拖出后文件夹弹窗应只剩 2 个应用',
+    );
     await page.keyboard.press('Escape');
-    await page.locator('.folder-view').waitFor({ state: 'detached' });
+    await page.locator('.folder-modal-layer').waitFor({ state: 'detached' });
     await page.waitForFunction(
       () =>
         document.activeElement?.getAttribute('data-kind') === 'folder' &&
         (document.activeElement.textContent ?? '').includes('效率办公'),
     );
-    ok(true, '关闭文件夹后焦点应回到自定义文件夹图标');
+    ok(true, '关闭文件夹弹窗后焦点应回到自定义文件夹图标');
 
     // ------------------------------------------------------------------
     // 4. 键盘：⌘K → 方向键 → Enter 启动；PageUp/PageDown 翻页
@@ -554,7 +619,7 @@ async function main() {
 
     await drawer.getByRole('button', { name: '增加每行应用数' }).click();
     await drawer.getByRole('button', { name: '增加每行应用数' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 55);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 56);
     await waitForSettings(page, (s) => s.columns === 10, '每行应用数写入 10');
     const wideGridText = await drawer.textContent();
     ok(
@@ -569,7 +634,7 @@ async function main() {
     // 每列应用数：增到 8 行（每页 64 格；示例应用顶层 51 项全部显示）
     await drawer.getByRole('button', { name: '增加每列应用数' }).click();
     await drawer.getByRole('button', { name: '增加每列应用数' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 55);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 56);
     await waitForSettings(page, (s) => s.rows === 8, '每列应用数写入 8');
     const tallGridText = await drawer.textContent();
     ok(
@@ -680,7 +745,7 @@ async function main() {
     }, STORAGE_KEY);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('.pages-slide.is-active .launcher-grid').waitFor({ state: 'visible' });
-    ok((await page.locator('.page-dot').count()) === 3, '4 列设置下 55 项应分成 3 页');
+    ok((await page.locator('.page-dot').count()) === 3, '4 列设置下 56 项应分成 3 页');
     await page.locator('button[aria-label="第 3 页"]').click();
     await page.waitForFunction(
       () =>

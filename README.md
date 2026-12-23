@@ -48,7 +48,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 - **层次**：整个窗口就是一块启动台。壁纸全屏、顶栏只放品牌胶囊 + 搜索框 + 三个圆形玻璃按钮（整理 / 重新扫描 / 设置）；主体大网格居中；底栏只留分页圆点与一行极淡的操作提示。
 - **网格**：`8×6 = 48` 格（1440×900 逻辑视口）/ `7×5 = 35`（1102×717）/ `6×4`（最小窗口 960×640 之上）；尺寸变化后行列数和分页容量自动重算，页面空位自动补齐。
 - **反馈**：图标悬停上浮 4px、按压缩小；应用启动中脉冲；启动失败/隐藏/重命名均有玻璃 Toast；隐藏支持一键撤销。
-- **动效**：页面切换水平滑入（按前进/后退方向）、文件夹展开淡入、整理模式图标轻微摆动、抽屉从右滑入；全部使用 `transform` / `opacity`，时长 160–480ms，统一 `cubic-bezier(0.16, 1, 0.3, 1)` 缓动。系统启用「减少动态效果」时全部停用。
+- **动效**：翻页为 680ms 临界阻尼弹簧的整页横向轨道；文件夹以居中玻璃弹窗弹出（遮罩淡入 160ms + 卡片缩放淡入 220ms）；图标悬停 220ms 柔和回弹放大；全部优先只动 `transform` / `opacity`，系统启用「减少动态效果」时自动停用。
 - **无障碍**：语义化 `role`（dialog / switch / menu / menuitem / group）、可见焦点环、设置抽屉与右键菜单焦点管理、模态焦点恢复、Toast 使用 `aria-live`、键盘完整可操作。
 - **配色**：文字/玻璃面板的对比度令牌经 `palette-axi contrast` 验证（如深色主题分段按钮 `#101a35` / `#ececec` = 14.56:1、浅色 `#f8faff` / `#1b2949` = 13.77:1）；图标标签使用白色 + 双层深色投影，壁纸另叠加全局暗角与渐变遮罩提升可读性。
 
@@ -96,8 +96,8 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
   - Rust/C 桥接层（`src-tauri/src/gesture/`）通过 `dlopen` 使用私有 `MultitouchSupport.framework`，在应用后台/窗口隐藏时也持续接收触控板原始触点；仅统计落下的手指（`making` / `touching`），不拦截、不修改系统手势。
   - 纯 Rust 状态机识别（0.3.0 调优）：恰好 4 指，平均两两距离（6 对）以跟踪期间动态极值为基准，收缩到 ≤ 80% → `PinchIn`、张开到 ≥ 125% → `PinchOut`；最短 12ms / 窗口 1.2s / 触发后 100ms 冷却 / 60ms 内单帧手指数抖动容忍 / 每次触发后只接受反向手势；明确抬指立即复位。平移、旋转、15% 轻微抖动、慢速漂移、2/3/5 指均不会触发；延迟捏合与回弹后再次捏合更易命中。
   - 动画（0.3.0）：分页改为整页横向轨道 `.pages-track`（宽度 100%，`translate3d(-page*100%, 0, 0)`，320ms `cubic-bezier(0.22,1,0.36,1)`），翻页时所有页面随轨道整体横滑，页内应用不再单独播入场动画；初始挂载与文件夹网格整体 `grid-enter` 280ms 同步入场；悬停图标 220ms 柔和回弹放大 `translateY(-5px) scale(1.075)`，离场 180ms ease-out，按压 110ms；仅在 `(hover: hover) and (pointer: fine)` 启用，`prefers-reduced-motion` 下自动降级。滚轮切页阈值 36、节流 240ms。
-  - 布局、拖拽分组与删除（0.3.0）：应用不足一页时网格顶部对齐（不再垂直居中），按行从上到下排列；初始默认所有应用平铺（`grouping: flat`，v1 旧默认 classic 自动迁移为 flat）。直接拖动应用图标：拖到另一个应用左/右 30% 显示竖线并调整排序；拖到应用中央显示「新建文件夹」吸附提示，松手弹出命名弹窗（按类别预填默认名称，如「效率办公」/「开发工具」/「开发工具合集」）；拖到已有自定义文件夹显示「添加到文件夹」并把应用加入。自定义文件夹保存在 `settings.customFolders`，仅影响 UniLaunch 内显示，不移动应用、不修改系统布局；删除应用时同步从文件夹成员移除并清理空文件夹。右键删除应用仍调用原生 `NSFileManager.trashItemAtURL` 移到废纸篓（Windows/Linux 用回收站/XDG trash），系统应用禁用并拒绝删除。
-  - 0.3.0 优化：首行应用/文件夹悬停上浮不再被裁切（分页容器仅水平裁剪，顶部放宽 32px）；顶栏移除“整理布局/笔”和手动刷新按钮，界面不再有 × 隐藏（隐藏统一走右键），应用列表在启动时强制刷新并在窗口每次获得焦点时静默即时刷新；Dock/Sidebar 点击图标可切换显示/隐藏（`RunEvent::Reopen`），macOS 窗口层级 25 铺满整屏到 Sidebar 底栏上沿，菜单栏不再露出；三页翻页支持点击分页点、PageUp/PageDown 与连续横向滑动（滚动惯性衰减后可识别下一次加速手势）。
+  - 布局、拖拽分组与删除（0.3.0）：应用不足一页时网格顶部对齐（不再垂直居中），按行从上到下排列；初始默认所有应用平铺（`grouping: flat`，v1 旧默认 classic 自动迁移为 flat）。直接拖动应用图标：拖到另一个应用左/右 30% 显示竖线并调整排序；拖到应用中央显示「新建文件夹」吸附提示，松手弹出命名弹窗（按类别预填默认名称，如「效率办公」/「开发工具」/「开发工具合集」）；拖到已有自定义文件夹显示「添加到文件夹」并把应用加入。自定义文件夹保存在 `settings.customFolders`，仅影响 UniLaunch 内显示，不移动应用、不修改系统布局；删除应用时同步从文件夹成员移除并清理空文件夹。 点击文件夹改为居中玻璃弹窗（不再切换整页视图）；弹窗内应用可拖动调整顺序，拖出卡片外松手即移出文件夹，并按顺序表中保留的原 token 回到原本位置；移空后自动清理文件夹。右键删除应用仍调用原生 `NSFileManager.trashItemAtURL` 移到废纸篓（Windows/Linux 用回收站/XDG trash），系统应用禁用并拒绝删除。
+  - 0.3.0 优化：首行应用/文件夹悬停上浮不再被裁切（分页容器仅水平裁剪，顶部放宽 32px）；首屏只挂载当前页，其余页面在 `requestIdleCallback` 空闲时以 `startTransition` 低优先级预挂载（翻页目标页同步挂载），同时移除分页网格入场动画与逐图标常驻 `will-change`，`.app` 用 `overflow: clip` 防止聚焦/拖拽触发隐藏横向滚动；顶栏移除“整理布局/笔”和手动刷新按钮，界面不再有 × 隐藏（隐藏统一走右键），应用列表在启动时强制刷新并在窗口每次获得焦点时静默即时刷新；Dock/Sidebar 点击图标可切换显示/隐藏（`RunEvent::Reopen`），macOS 窗口层级 25 铺满整屏到 Sidebar 底栏上沿，菜单栏不再露出；三页翻页支持点击分页点、PageUp/PageDown 与连续横向滑动（滚动惯性衰减后可识别下一次加速手势）。
   - 0.3.0 全屏与翻页弹簧：窗口直接铺满 `NSScreen.frame`（本机 `(0,0,2056,1329)`、层级 25），完整遮盖顶部菜单栏、系统 Dock 与 Sidebar 底栏；参考 LaunchOS 的 SwiftUI 临界阻尼 spring（实测 response≈0.5s、dampingFraction≈1.0、约 0.68s 停稳，前后页整屏等速滑动、无缩放/淡入淡出），`.pages-track` 改为 680ms 采样 `linear()` 弹簧曲线（不支持时回退 cubic-bezier）。
   - 0.3.0 修复：横向滚轮/触控板事件按「一次连续手势只翻一页」归并，惯性尾事件不会让第 1 页直接跳到第 3 页；`sips` 转出全透明 PNG（如 Books 的占位 AppIcon.icns）会被 `png_is_blank` 判定失败并回退到 NSWorkspace 真实图标，旧的空白缓存会重建；拖拽改为 Pointer Events 自定义实现（pointer capture + `elementFromPoint`，不依赖 WKWebView HTML5 drag 落点），应用与自定义文件夹都能稳定拖动排序；顺序表显式文件夹 token 拥有最高优先级，即使成员 app token 排在前面也不会抢先把文件夹画回旧位置。
   - `PinchIn` → 主线程 `show + set_focus`；**`PinchOut` 暂不执行隐藏**（`ENABLE_PINCH_OUT_HIDE=false`，状态机仍识别以便后续按需启用）。监听器新启动时枚举所有可用触控板（`MTDeviceCreateList`，回退 `MTDeviceCreateDefault`），并在后台每 5 秒检查 `MTDeviceIsRunning`，睡眠唤醒/句柄失效时自动重启监听。
@@ -289,11 +289,11 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 |---|---|---|
 | `npm run typecheck` | TypeScript 严格模式（`strict` + `noUnusedLocals`） | 通过，0 error |
 | `npm test` | 6 个测试文件：catalog（20）、layout（16）、pagination（5）、settings（10）、format（3）、wheel（4），共 58 个测试用例 | 58/58 通过 |
-| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认，共 73 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 73/73 通过（Google Chrome headless） |
+| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认，共 79 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 79/79 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 36 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项 | 36/36 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
 | `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.0_aarch64.dmg` 2.90 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `66cf700a88e3f59fa6336101b67ffb34a0b757bdedde499d4ac91f374d4ab355` |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `878d08429b6bd849d4e3b257b8b13beeeee948fd578ca1d5418ef06f51382a85` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 

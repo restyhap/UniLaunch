@@ -34,7 +34,7 @@
 ```bash
 npm run typecheck        # tsc --noEmit → 0 error
 npx vitest run           # 6 files / 58 tests passed
-npm run test:e2e         # Playwright-core + Chrome headless → 73 项断言通过
+npm run test:e2e         # Playwright-core + Chrome headless → 79 项断言通过
 (cd src-tauri && cargo test)   # 36 passed; 0 failed
 npx tauri build          # release 构建 + 打包成功（0.3.0）
 hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg   # VALID
@@ -44,14 +44,14 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 
 - Vitest 58：catalog 20、layout 16（新增 Sidebar safeBottom 预留）、pagination 5、settings 10、format 3、wheel 4（新增惯性衰减后识别下一次加速手势）。
 - Rust 36：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1。
-- E2E 73：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹视图/焦点返回、刷新后自定义文件夹保留；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与连续横向手势逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
+- E2E 79：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与连续横向手势逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
 
 | 文件 | 大小 | 校验 |
 |---|---|---|
 | `src-tauri/target/release/bundle/macos/UniLaunch.app` | 4.16 MiB | arm64；`CFBundleShortVersionString=0.3.0`；`CFBundleIdentifier=com.unilaunch.desktop`；ad-hoc 签名；`NSAccessibilityUsageDescription` 存在 |
-| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `66cf700a88e3f59fa6336101b67ffb34a0b757bdedde499d4ac91f374d4ab355` |
+| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `878d08429b6bd849d4e3b257b8b13beeeee948fd578ca1d5418ef06f51382a85` |
 
 ## 4. 真实桌面核验
 
@@ -84,6 +84,14 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **设计参考**：整页横向轨道与曲线时长参考 Apple HIG Motion、Material 3 Motion 与 Modern Web Guidance 的 motion/natural-interactions 建议（只动 transform/opacity、尊重 reduced-motion、退出更快、hover 限定精确指针）。
 - **0.3.0 真实桌面回归（真全屏 + LaunchOS 弹簧）**：启动 0.3.0 后 CUA 窗口 bounds 为 `x=0,y=0,width=2056,height=1329`（与 `NSScreen.frame` 完全一致），窗口层 `layer=25` 高于菜单栏 24 / Dock 20 / Sidebar 3/4；桌面截图确认启动台覆盖整屏、无顶部菜单栏与底部 Sidebar 露出；TCC=2、系统四指手势接管 0/0。LaunchOS 2.4.1 分析：二进制导入 SwiftUI `withAnimation` / `Animation.spring(response:dampingFraction:blendDuration:)`，`LaunchOS.ContentView` 等含 `pageViews/currentPage/pagedScrollingDelta/pagedAnimationGeneration`；ffmpeg 60fps 录屏逐帧跟踪前后页图标位移，证实两页同速整屏平移（无缩放/透明度/视差），位移曲线拟合临界阻尼弹簧 response≈0.51s、dampingFraction≈1.0，RMSE 0.0039，约 0.68s 停稳；0.3.0 以同一 critical spring 解析式采样 `linear()` 实现，E2E 验证 `0.68s` 与 `linear` 时序。此前 Books 图标缓存由 1,363 字节空白 PNG 自动更新为 22,780 字节真实图标、customFolder 与 3 页切换 73 项 E2E 仍通过。
 - **未自动验证**：真实 Tauri 窗口里用鼠标拖拽的手感/落点容错、真实点击文件夹命名弹窗、横向滚轮真实惯性手感与物理触控板手势仍需用户亲手验收；浏览器 E2E 已用真实鼠标事件验证组合提示与文件夹创建/追加/文件夹排序，Rust 36 项与 Vitest 54 项全部通过。
+
+### 4.2.2 文件夹弹窗、拖出回原位与首屏/动画优化（0.3.0 后续构建，未发版）
+
+- **文件夹弹窗**：点击自定义文件夹不再把主舞台切到 `.folder-view`，而是在模糊遮罩上显示居中的 `.folder-modal-card`（宽度随内容收缩，最大 760px；`role=dialog`/`aria-modal`，背景 header/main/footer 设 `inert`）；方向键只在弹窗网格内移动，Esc/点遮罩/关闭按钮退出后焦点回到文件夹图块。Chrome headless 真实建组截图核对弹窗居中、毛玻璃卡片与 3 个成员布局。
+- **拖出应用按原顺序位置归位**：文件夹内部网格禁用合并落点、仅保留前后排序；把成员拖出卡片外时卡片收缩变淡并显示「松开即可移出文件夹」提示，松手后从 `customFolders.appIds` 移除、关闭弹窗并提示；移空时同时清理文件夹与 `customOrder` 中的 `custom:...` token。创建、追加、排序文件夹时均沿用 `customOrder` 稳定底稿，保留成员原本的应用 token（成员期间被文件夹 claim 隐藏），因此拖出后 `buildCatalogView` 会把应用放回原本的平铺相对位置。E2E 断言拖出 Notion 后回到 Minecraft → MonitorControl → Notion → OBS Studio 的原始前后顺序、成员数 3→2、文件夹/弹窗状态与持久化正确；同时拦截弹窗卸载后浏览器补发的 click，避免误启动背景图块。
+- **首屏卡顿原因与优化**：原因三条——首次扫描完成时一次性挂载全部页面并解码 100+ 图标；所有分页网格同时播放 280ms 入场动画与悬停过渡竞争主线程；旧文件夹视图与整页切换造成大范围重排。现在首屏只挂载当前页，翻页目标页同步挂载，剩余页在浏览器 `requestIdleCallback` 空闲时用 React `startTransition` 低优先级预挂载；分页网格不再播放入场动画，首屏容器仅做 160ms 单层透明度淡入；`.app` 改为 `overflow: clip` 彻底杜绝聚焦/拖拽导致隐藏横向滚动。反射 `folder-modal-card` 的打开只做一层居中缩放/透明度，拖出提示用独立 fixed 浮层。
+- **本轮验证**：`npm run typecheck` 0 error；Vitest **58/58**；Rust `cargo test` **36/36**；E2E **79/79**；`npm run build` 通过；`npx tauri build` 成功产出 `UniLaunch.app`（4.17 MiB）与 `UniLaunch_0.3.0_aarch64.dmg`（2.90 MiB，SHA-256 `878d08429b6bd849d4e3b257b8b13beeeee948fd578ca1d5418ef06f51382a85`），`hdiutil verify` VALID。
+- **待用户真机验收**：真实 Tauri 窗口（非浏览器预览）里从文件夹弹窗用鼠标拖出应用的手感、首屏观感与翻页/弹窗主观流畅度仍需手指与真实窗口确认；自动化已验证 DOM/状态与浏览器端真实鼠标拖拽路径。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 

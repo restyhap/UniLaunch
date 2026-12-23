@@ -43,6 +43,12 @@ interface LauncherGridProps {
   onDragLeave: () => void;
   onDrop: (entry: GridEntry, mode: DropMode) => void;
   onDragEnd: () => void;
+  /** 文件夹弹窗内禁用合并（只保留前后排序）。 */
+  combineEnabled?: boolean;
+  /** 拖拽指针移动时回报坐标，供文件夹弹窗判断是否已拖出卡片外。 */
+  onDragPointerMove?: (clientX: number, clientY: number, hasTileTarget: boolean) => void;
+  /** 在空白处松开（文件夹弹窗用于拖出应用）。 */
+  onDropOutside?: (source: GridEntry, clientX: number, clientY: number) => void;
 }
 
 interface DragSession {
@@ -63,10 +69,11 @@ function resolveDropMode(
   clientX: number,
   targetElement: HTMLElement,
   draggingKind: 'app' | 'folder',
+  combineEnabled: boolean,
 ): DropMode {
   const rect = targetElement.getBoundingClientRect();
   const ratio = (clientX - rect.left) / Math.max(1, rect.width);
-  if (draggingKind === 'folder') {
+  if (draggingKind === 'folder' || !combineEnabled) {
     return ratio < 0.5 ? 'before' : 'after';
   }
   if (ratio < 0.3) {
@@ -94,6 +101,9 @@ export function LauncherGrid({
   onDragLeave,
   onDrop,
   onDragEnd,
+  combineEnabled = true,
+  onDragPointerMove,
+  onDropOutside,
 }: LauncherGridProps) {
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
@@ -158,12 +168,13 @@ export function LauncherGrid({
         ? entries.find((entry) => entry.id === targetId) ?? null
         : null;
     if (targetEntry && tileElement) {
-      const mode = resolveDropMode(event.clientX, tileElement, drag.source.kind);
+      const mode = resolveDropMode(event.clientX, tileElement, drag.source.kind, combineEnabled);
       if (drag.targetId !== targetEntry.id || drag.mode !== mode) {
         drag.targetId = targetEntry.id;
         drag.mode = mode;
         onDragOver(targetEntry, mode);
       }
+      onDragPointerMove?.(event.clientX, event.clientY, true);
       return;
     }
     if (drag.targetId !== null) {
@@ -171,6 +182,7 @@ export function LauncherGrid({
       drag.mode = null;
       onDragLeave();
     }
+    onDragPointerMove?.(event.clientX, event.clientY, false);
   };
 
   const endPointerDrag = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean): void => {
@@ -193,6 +205,8 @@ export function LauncherGrid({
       : null;
     if (commit && target && drag.mode) {
       onDrop(target, drag.mode);
+    } else if (commit && onDropOutside) {
+      onDropOutside(drag.source, event.clientX, event.clientY);
     } else {
       onDragEnd();
     }
