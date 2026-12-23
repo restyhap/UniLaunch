@@ -80,6 +80,27 @@ impl Catalog {
             .ok_or_else(|| "找不到该应用，请先重新扫描应用列表".to_string())?;
         platform::reveal(target)
     }
+
+    /// 把已扫描的非系统应用移入系统废纸篓/回收站，并从当前目录索引中移除。
+    /// 只接受扫描时发放的 id，前端不能传任意路径。
+    pub fn trash(&mut self, id: &str) -> Result<(), String> {
+        let entry = self
+            .apps
+            .iter()
+            .find(|app| app.id == id)
+            .ok_or_else(|| "找不到该应用，请先重新扫描应用列表".to_string())?;
+        if entry.is_system {
+            return Err("系统内置应用不可删除".to_string());
+        }
+        let target = self
+            .registry
+            .get(id)
+            .ok_or_else(|| "找不到该应用，请先重新扫描应用列表".to_string())?;
+        platform::trash(target)?;
+        self.registry.remove(id);
+        self.apps.retain(|app| app.id != id);
+        Ok(())
+    }
 }
 
 pub fn now_millis() -> u64 {
@@ -123,5 +144,26 @@ mod tests {
     fn now_millis_is_wall_clock() {
         // 2024-01-01 之后即可，避免依赖固定时钟。
         assert!(now_millis() > 1_704_067_200_000);
+    }
+
+    #[test]
+    fn trash_rejects_unknown_and_system_apps() {
+        let mut catalog = Catalog {
+            apps: vec![AppEntry {
+                id: "sys".to_string(),
+                name: "System App".to_string(),
+                path: "/System/Applications/System App.app".to_string(),
+                bundle_id: Some("com.apple.example".to_string()),
+                icon: None,
+                category: Category::Utilities,
+                is_system: true,
+                source: "test".to_string(),
+            }],
+            scanned_at: 0,
+            registry: HashMap::new(),
+        };
+        assert!(catalog.trash("missing").is_err());
+        assert!(catalog.trash("sys").is_err());
+        assert_eq!(catalog.apps.len(), 1);
     }
 }

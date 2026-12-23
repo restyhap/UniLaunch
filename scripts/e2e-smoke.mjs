@@ -170,6 +170,30 @@ async function main() {
       (await page.locator('.launcher-grid .tile-label').first().textContent()) === 'App Store',
       '默认排序下首个系统应用应为 App Store',
     );
+    const alignment = await page.evaluate(() => {
+      const layer = document.querySelector('.pages-layer.is-active');
+      const gridNode = layer?.querySelector('.launcher-grid');
+      return {
+        layer: layer ? getComputedStyle(layer).alignItems : '',
+        grid: gridNode ? getComputedStyle(gridNode).alignContent : '',
+      };
+    });
+    ok(
+      ['flex-start', 'start', 'flow-start'].includes(alignment.layer) && alignment.grid === 'start',
+      `应用不足一页时应从顶部向下排列（layer=${alignment.layer}, grid=${alignment.grid}）`,
+    );
+    const figmaIcon = page.locator('[data-tile-id="demo-figma"] .tile-icon-wrap');
+    await page.locator('[data-tile-id="demo-figma"]').hover();
+    await page.waitForTimeout(320);
+    const hoverMotion = await figmaIcon.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { transform: style.transform, duration: style.transitionDuration };
+    });
+    ok(
+      hoverMotion.transform !== 'none' && hoverMotion.duration.includes('0.22s'),
+      `鼠标悬停应有受控时长的平滑放大动画（transform=${hoverMotion.transform}, duration=${hoverMotion.duration}）`,
+    );
+    await page.mouse.move(10, 10);
 
     // ------------------------------------------------------------------
     // 2. 搜索 + Enter 启动 + 使用计数落盘
@@ -189,7 +213,7 @@ async function main() {
 
     // Esc 清空搜索，回到分页视图
     await page.keyboard.press('Escape');
-    await page.locator('.pages-view .launcher-grid').waitFor();
+    await page.locator('.pages-layer.is-active .launcher-grid').waitFor();
     ok((await page.locator('.search-view').count()) === 0, 'Esc 应清空搜索并返回分页视图');
 
     // ------------------------------------------------------------------
@@ -198,7 +222,7 @@ async function main() {
     await page.locator('button[aria-label="第 2 页"]').click();
     const folderTile = page.locator('[data-tile-id="folder:utilities"]');
     await folderTile.waitFor();
-    ok((await page.locator('.pages-view .tile').count()) === 3, '第 2 页应显示 Xcode、Zoom 与实用工具文件夹');
+    ok((await page.locator('.pages-layer.is-active .tile').count()) === 3, '第 2 页应显示 Xcode、Zoom 与实用工具文件夹');
     await folderTile.click();
     await page.locator('.folder-view').waitFor();
     ok((await page.locator('.folder-view .tile').count()) === 7, '实用工具文件夹应包含 7 个系统工具');
@@ -218,7 +242,7 @@ async function main() {
     // 4. 键盘：⌘K → 方向键 → Enter 启动；PageUp/PageDown 翻页
     // ------------------------------------------------------------------
     await page.locator('button[aria-label="第 1 页"]').click();
-    await page.locator('.pages-view .tile').first().waitFor();
+    await page.locator('.pages-layer.is-active .tile').first().waitFor();
     await page.locator('body').click({ position: { x: 20, y: 400 } });
     await page.keyboard.press('Meta+k');
     await page.waitForFunction(() => document.activeElement?.classList.contains('search-input'));
@@ -237,14 +261,29 @@ async function main() {
     checks += 1;
     await page.keyboard.press('PageDown');
     await page.waitForFunction(
+      () =>
+        document.querySelectorAll('.pages-layer').length === 2 &&
+        document.querySelector('.pages-layer.is-leaving') !== null &&
+        document.querySelector('.pages-layer.is-active.dir-next') !== null,
+    );
+    ok(true, '翻页时旧页与新页同时在场：整页所有应用同步滑出、新页所有应用同步滑入');
+    ok(
+      await page.evaluate(() => {
+        const active = document.querySelector('.pages-layer.is-active');
+        const slots = Array.from(document.querySelectorAll('.pages-layer.is-active .tile-slot'));
+        return (
+          active !== null &&
+          getComputedStyle(active).animationName.includes('page-enter-next') &&
+          slots.length > 0 &&
+          slots.every((slot) => getComputedStyle(slot).animationName === 'none')
+        );
+      }),
+      '同步动画作用于整个页面，应用之间没有逐项延迟或缺失',
+    );
+    await page.waitForFunction(
       () => document.activeElement?.getAttribute('data-tile-id') === 'demo-xcode',
     );
     ok(true, 'PageDown 应翻到第 2 页并聚焦首个应用');
-    ok(
-      (await page.locator('.pages-view .launcher-grid.animate-in').count()) === 0 &&
-        (await page.locator('.pages-view.dir-next').count()) === 1,
-      '翻页只做整页快速滑动，不应重复图标逐个入场动画',
-    );
     await page.keyboard.press('PageUp');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
     ok(true, 'PageUp 应翻回第 1 页并还原焦点');
@@ -294,7 +333,7 @@ async function main() {
       '搜索应匹配重命名后的显示名称',
     );
     await page.keyboard.press('Escape');
-    await page.locator('.pages-view .launcher-grid').waitFor();
+    await page.locator('.pages-layer.is-active .launcher-grid').waitFor();
 
     // ------------------------------------------------------------------
     // 6. 隐藏 → 撤销
@@ -303,15 +342,15 @@ async function main() {
     await page.getByRole('menuitem', { name: '隐藏此应用' }).click();
     await page.locator('[data-tile-id="demo-figma"]').waitFor({ state: 'detached' });
     ok(
-      (await page.locator('.pages-view .tile').count()) === 48 &&
-        (await page.locator('.pages-view .tile[data-tile-id="demo-figma"]').count()) === 0,
+      (await page.locator('.pages-layer.is-active .tile').count()) === 48 &&
+        (await page.locator('.pages-layer.is-active .tile[data-tile-id="demo-figma"]').count()) === 0,
       '隐藏 Figma 后它应从第 1 页消失，其余应用自动补齐',
     );
     const hideToast = page.locator('.toast').filter({ hasText: '已隐藏「设计工具」' });
     await hideToast.waitFor();
     await hideToast.locator('.toast-action').click();
     await page.locator('[data-tile-id="demo-figma"]').waitFor();
-    ok((await page.locator('.pages-view .tile').count()) === 48, '撤销后应用应恢复显示');
+    ok((await page.locator('.pages-layer.is-active .tile').count()) === 48, '撤销后应用应恢复显示');
     await waitForSettings(page, (s) => s.hidden.length === 0, '撤销隐藏写入持久化');
 
     // ------------------------------------------------------------------
@@ -320,7 +359,7 @@ async function main() {
     await page.getByRole('button', { name: '整理布局' }).click();
     await page.locator('.launcher-grid.is-editing').waitFor();
     ok((await page.locator('.launcher-grid .tile-hide').count()) === 48, '整理模式每个应用应有隐藏按钮');
-    const beforeDrag = await page.locator('.pages-view .tile').evaluateAll((nodes) =>
+    const beforeDrag = await page.locator('.pages-layer.is-active .tile').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-tile-id')),
     );
     await dragTile(page, 'demo-figma', 'demo-firefox');
@@ -337,7 +376,7 @@ async function main() {
       afterDrag.indexOf('demo-figma') > afterDrag.indexOf('demo-firefox'),
       `拖到 Firefox 后 Figma 应排在其后（实际顺序索引：${afterDrag.indexOf('demo-figma')} vs ${afterDrag.indexOf('demo-firefox')}）`,
     );
-    const figmaOrder = await page.locator('.pages-view .tile').evaluateAll((nodes) =>
+    const figmaOrder = await page.locator('.pages-layer.is-active .tile').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-tile-id')),
     );
     ok(
@@ -482,6 +521,36 @@ async function main() {
     ok(
       (await page.evaluate(() => window.__unilaunchHideCount)) === 1,
       '点击应用图块不应被当作空白点击',
+    );
+
+    // ------------------------------------------------------------------
+    // 11. 右键删除应用：系统应用禁用、普通应用确认后移入废纸篓
+    // ------------------------------------------------------------------
+    await page.locator('[data-tile-id="demo-app-store"]').click({ button: 'right' });
+    const systemDeleteItem = page.getByRole('menuitem', { name: '系统内置应用不可删除' });
+    ok(await systemDeleteItem.isDisabled(), '系统内置应用的删除菜单项应禁用');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-tile-id="demo-figma"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '删除应用…' }).click();
+    await page.locator('.modal-card').waitFor();
+    const deleteDialogText = (await page.locator('.modal-card').textContent()) ?? '';
+    ok(
+      deleteDialogText.includes('设计工具') && deleteDialogText.includes('废纸篓'),
+      '删除确认弹窗应指明应用名称并说明会移到废纸篓',
+    );
+    ok(
+      (await page.evaluate(() => document.activeElement?.textContent?.trim())) === '取消',
+      '删除确认弹窗默认应聚焦「取消」，避免误触',
+    );
+    await page.getByRole('button', { name: '移到废纸篓' }).click();
+    await page.locator('.modal-card').waitFor({ state: 'detached' });
+    await page.locator('[data-tile-id="demo-figma"]').waitFor({ state: 'detached' });
+    await page.locator('.toast').filter({ hasText: '已将「设计工具」移到废纸篓' }).waitFor();
+    ok(true, '确认删除后应用应从启动台移除并提示已移到废纸篓');
+    await waitForSettings(
+      page,
+      (s) => s.renamed['demo-figma'] === undefined && !s.hidden.includes('demo-figma'),
+      '删除应用后清理本地重命名/隐藏记录',
     );
 
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);

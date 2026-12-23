@@ -19,3 +19,7 @@ pub fn launch(_target: &LaunchTarget) -> Result<(), String> {
 pub fn reveal(_target: &LaunchTarget) -> Result<(), String> {
     Err("当前平台暂不支持定位应用".to_string())
 }
+
+pub fn trash(_target: &LaunchTarget) -> Result<(), String> {
+    Err("当前平台暂不支持删除应用".to_string())
+}

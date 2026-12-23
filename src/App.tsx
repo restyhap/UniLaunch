@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { Check, ChevronLeft, Pencil, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
 import {
@@ -22,6 +22,7 @@ import {
   setGestureEnabled,
   setGlobalHotkey,
   takeoverSystemGestures,
+  trashApp,
 } from './lib/api';
 import { buildCatalogView, displayName, searchCatalog } from './lib/catalog';
 import type { ShelfItem } from './lib/catalog';
@@ -35,6 +36,7 @@ import { useToasts } from './hooks/useToasts';
 import { BootScreen } from './components/BootScreen';
 import { BrandMark } from './components/BrandMark';
 import { ContextMenu } from './components/ContextMenu';
+import { DeleteDialog } from './components/DeleteDialog';
 import { LauncherGrid } from './components/LauncherGrid';
 import type { GridEntry } from './components/LauncherGrid';
 import { RenameDialog } from './components/RenameDialog';
@@ -50,6 +52,14 @@ interface ContextMenuState {
   y: number;
   entry: GridEntry;
 }
+
+interface PageTransitionState {
+  from: number;
+  dir: 'next' | 'prev';
+  token: number;
+}
+
+const PAGE_TRANSITION_MS = 280;
 
 function cloneDefaultSettings(): Settings {
   return {
@@ -120,6 +130,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [renameTarget, setRenameTarget] = useState<AppEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AppEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [pageTransition, setPageTransition] = useState<PageTransitionState | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
@@ -148,6 +161,8 @@ export default function App() {
   const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
     async () => undefined,
   );
+  const previousPageRef = useRef(0);
+  const pageTransitionTokenRef = useRef(0);
   gestureEnabledRef.current = settings.gestureEnabled;
 
   const refreshGestureStatus = useCallback(async (): Promise<GestureStatus | null> => {
@@ -374,7 +389,7 @@ export default function App() {
   // 窗口重新获得焦点时回到干净的首页（隐藏后再唤起 / 从其他应用切回）。
   useEffect(() => {
     const handleFocus = (): void => {
-      if (renameTarget !== null || settingsOpen) {
+      if (renameTarget !== null || deleteTarget !== null || settingsOpen) {
         return;
       }
       setQuery('');
@@ -385,7 +400,7 @@ export default function App() {
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
-  }, [renameTarget, settingsOpen]);
+  }, [renameTarget, deleteTarget, settingsOpen]);
 
   useEffect(() => {
     if (apps !== null && !initialFocusRef.current) {
@@ -465,6 +480,42 @@ export default function App() {
     [searchHits],
   );
   const gridEntries = mode === 'search' ? searchEntries : mode === 'folder' ? folderEntries : pageEntries;
+
+  // 翻页时保留上一页作为离场层，让整页所有应用同步滑出、新页所有应用同步滑入。
+  const outgoingEntries = useMemo<GridEntry[]>(() => {
+    if (!pageTransition || mode !== 'pages') {
+      return [];
+    }
+    return paginate(view.items, layout.pageSize, pageTransition.from).items.map(shelfToGridEntry);
+  }, [pageTransition, mode, view.items, layout.pageSize]);
+
+  useLayoutEffect(() => {
+    const previous = previousPageRef.current;
+    if (mode !== 'pages') {
+      previousPageRef.current = safePage;
+      setPageTransition((current) => (current === null ? current : null));
+      return;
+    }
+    if (previous === safePage) {
+      return;
+    }
+    previousPageRef.current = safePage;
+    const dir: 'next' | 'prev' = safePage > previous ? 'next' : 'prev';
+    setPageDir(dir);
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setPageTransition(null);
+      return;
+    }
+    const token = ++pageTransitionTokenRef.current;
+    setPageTransition({ from: previous, dir, token });
+    const timer = window.setTimeout(() => {
+      setPageTransition((current) => (current && current.token === token ? null : current));
+    }, PAGE_TRANSITION_MS);
+    return () => window.clearTimeout(timer);
+  }, [mode, safePage]);
 
   useEffect(() => {
     if (page !== safePage) {
@@ -662,6 +713,38 @@ export default function App() {
         },
       },
     });
+  }
+
+  async function confirmDeleteApplication(): Promise<void> {
+    const app = deleteTarget;
+    if (!app || deleting) {
+      return;
+    }
+    const label = displayName(app, settings);
+    setDeleting(true);
+    try {
+      await trashApp(app.id);
+      setApps((previous) => (previous ? previous.filter((item) => item.id !== app.id) : previous));
+      setSettings((previous) => {
+        const renamed = { ...previous.renamed };
+        const usage = { ...previous.usage };
+        delete renamed[app.id];
+        delete usage[app.id];
+        return {
+          ...previous,
+          hidden: previous.hidden.filter((id) => id !== app.id),
+          customOrder: previous.customOrder.filter((id) => id !== app.id),
+          renamed,
+          usage,
+        };
+      });
+      setDeleteTarget(null);
+      pushToast({ tone: 'success', message: `已将「${label}」移到废纸篓` });
+    } catch (error) {
+      pushToast({ tone: 'error', message: `无法删除「${label}」：${formatError(error)}` });
+    } finally {
+      setDeleting(false);
+    }
   }
 
   function saveRename(nextName: string): void {
@@ -911,7 +994,13 @@ export default function App() {
   }
 
   function handleStageWheel(event: ReactWheelEvent<HTMLElement>): void {
-    if (mode !== 'pages' || settingsOpen || contextMenu !== null || renameTarget !== null) {
+    if (
+      mode !== 'pages' ||
+      settingsOpen ||
+      contextMenu !== null ||
+      renameTarget !== null ||
+      deleteTarget !== null
+    ) {
       return;
     }
     const horizontal =
@@ -953,7 +1042,7 @@ export default function App() {
       tagName === 'SELECT' ||
       Boolean(target?.isContentEditable);
 
-    if (renameTarget !== null) {
+    if (renameTarget !== null || deleteTarget !== null) {
       return;
     }
     if (settingsOpen) {
@@ -1261,14 +1350,35 @@ export default function App() {
 
           <main className="stage" onWheel={handleStageWheel} onClick={handleStageClick}>
             {mode === 'pages' ? (
-              <div className={`pages-view dir-${pageDir}`} key={`page-${safePage}`}>
-                <LauncherGrid
-                  {...gridProps}
-                  entries={pageEntries}
-                  editing={editMode}
-                  draggableApps={editMode}
-                  animateIn={false}
-                />
+              <div className="pages-view">
+                <div
+                  className={`pages-layer is-active dir-${pageTransition?.dir ?? pageDir}`}
+                  key={`page-${safePage}`}
+                >
+                  <LauncherGrid
+                    {...gridProps}
+                    entries={pageEntries}
+                    editing={editMode}
+                    draggableApps={editMode}
+                    animateIn={false}
+                  />
+                </div>
+                {pageTransition && outgoingEntries.length > 0 ? (
+                  <div
+                    className={`pages-layer is-leaving dir-${pageTransition.dir}`}
+                    key={`leaving-${pageTransition.from}-${pageTransition.token}`}
+                    aria-hidden="true"
+                    inert
+                  >
+                    <LauncherGrid
+                      {...gridProps}
+                      entries={outgoingEntries}
+                      editing={editMode}
+                      draggableApps={false}
+                      animateIn={false}
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -1467,6 +1577,12 @@ export default function App() {
                 }
               }}
               onHide={() => hideApplication(contextMenu.entry)}
+              onTrash={() => {
+                const app = contextMenu.entry.app;
+                if (app) {
+                  setDeleteTarget(app);
+                }
+              }}
               onArrange={startArrange}
             />
           ) : null}
@@ -1476,6 +1592,21 @@ export default function App() {
               initialName={displayName(renameTarget, settings)}
               onCancel={() => setRenameTarget(null)}
               onSave={saveRename}
+            />
+          ) : null}
+
+          {deleteTarget ? (
+            <DeleteDialog
+              appName={displayName(deleteTarget, settings)}
+              busy={deleting}
+              onCancel={() => {
+                if (!deleting) {
+                  setDeleteTarget(null);
+                }
+              }}
+              onConfirm={() => {
+                void confirmDeleteApplication();
+              }}
             />
           ) : null}
         </>

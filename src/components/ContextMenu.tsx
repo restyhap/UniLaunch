@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { EyeOff, FolderOpen, LayoutDashboard, PencilLine, Play } from 'lucide-react';
+import { EyeOff, FolderOpen, LayoutDashboard, PencilLine, Play, Trash2 } from 'lucide-react';
 import { revealLabel } from '../lib/format';
 import type { GridEntry } from './LauncherGrid';
 
@@ -14,6 +14,7 @@ interface ContextMenuProps {
   onReveal: () => void;
   onRename: () => void;
   onHide: () => void;
+  onTrash: () => void;
   onArrange: () => void;
 }
 
@@ -22,6 +23,8 @@ interface MenuAction {
   label: string;
   icon: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
   danger?: boolean;
+  disabled?: boolean;
+  title?: string;
   onSelect: () => void;
 }
 
@@ -37,6 +40,7 @@ export function ContextMenu({
   onReveal,
   onRename,
   onHide,
+  onTrash,
   onArrange,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -87,12 +91,22 @@ export function ContextMenu({
     onClose();
   };
 
+  const systemApp = entry.kind === 'app' && entry.app?.isSystem === true;
   const actions: MenuAction[] = isApp
     ? [
         { id: 'open', label: '打开', icon: Play, onSelect: () => run(onOpen) },
         { id: 'reveal', label: revealLabel(platform), icon: FolderOpen, onSelect: () => run(onReveal) },
         { id: 'rename', label: '重命名…', icon: PencilLine, onSelect: () => run(onRename) },
-        { id: 'hide', label: '隐藏此应用', icon: EyeOff, danger: true, onSelect: () => run(onHide) },
+        { id: 'hide', label: '隐藏此应用', icon: EyeOff, onSelect: () => run(onHide) },
+        {
+          id: 'trash',
+          label: systemApp ? '系统内置应用不可删除' : '删除应用…',
+          icon: Trash2,
+          danger: !systemApp,
+          disabled: systemApp,
+          title: systemApp ? '系统内置应用受系统保护，不能在这里删除' : '移到废纸篓…',
+          onSelect: () => run(onTrash),
+        },
       ]
     : [{ id: 'open-folder', label: '打开文件夹', icon: FolderOpen, onSelect: () => run(onOpen) }];
 
@@ -150,6 +164,8 @@ export function ContextMenu({
             role="menuitem"
             className={`context-item ${action.danger ? 'is-danger' : ''}`}
             onClick={action.onSelect}
+            disabled={action.disabled}
+            title={action.title}
           >
             <Icon size={16} aria-hidden />
             <span>{action.label}</span>

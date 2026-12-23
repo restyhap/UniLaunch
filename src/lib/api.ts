@@ -60,6 +60,17 @@ export async function revealApp(id: string): Promise<void> {
   throw new Error('浏览器演示模式不支持打开系统文件管理器');
 }
 
+/** 把应用移入系统废纸篓/回收站（仅接受扫描结果中的 id；系统应用由后端拒绝）。 */
+export async function trashApp(id: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('trash_app', { id });
+    return;
+  }
+  // 浏览器演示模式：仅等待一小段时间，由页面在本地状态中移除示例应用。
+  await delay(90);
+  void id;
+}
+
 export async function loadPersistedState(): Promise<unknown> {
   if (isTauriRuntime()) {
     return invoke<unknown>('load_state');
@@ -85,7 +96,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.2.4',
+    version: '0.2.5',
     platform: 'web',
     arch: 'web',
     configDir: '浏览器 localStorage（演示）',

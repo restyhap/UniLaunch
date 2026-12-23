@@ -83,3 +83,18 @@ pub fn reveal(target: &LaunchTarget) -> Result<(), String> {
         .map(|_| ())
         .map_err(|err| format!("无法在资源管理器中显示：{err}"))
 }
+
+/// 通过 Visual Basic FileSystem 把开始菜单快捷方式移入回收站（路径经环境变量传递，避免拼接脚本注入）。
+pub fn trash(target: &LaunchTarget) -> Result<(), String> {
+    let script = "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:UNILAUNCH_TRASH_PATH,'OnlyErrorDialogs','SendToRecycleBin')";
+    let status = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("UNILAUNCH_TRASH_PATH", &target.path)
+        .status()
+        .map_err(|err| format!("无法调用 PowerShell 回收站：{err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法把快捷方式移入回收站".to_string())
+    }
+}

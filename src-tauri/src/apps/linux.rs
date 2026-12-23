@@ -102,6 +102,20 @@ pub fn reveal(target: &LaunchTarget) -> Result<(), String> {
         .map_err(|err| format!("无法打开应用目录：{err}"))
 }
 
+/// 通过 XDG trash（gio trash）把 .desktop 文件移入回收站。
+pub fn trash(target: &LaunchTarget) -> Result<(), String> {
+    let status = Command::new("gio")
+        .args(["trash", "--"])
+        .arg(&target.path)
+        .status()
+        .map_err(|err| format!("无法调用 gio trash：{err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法把该应用条目移入回收站".to_string())
+    }
+}
+
 fn desktop_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = dirs::data_local_dir() {

@@ -58,6 +58,17 @@ impl AppState {
             .ok_or_else(|| "应用目录尚未就绪，请稍后再试".to_string())?;
         catalog.reveal(id)
     }
+
+    fn trash(&self, id: &str) -> Result<(), String> {
+        let mut guard = self
+            .catalog
+            .lock()
+            .map_err(|_| "应用目录状态锁已损坏".to_string())?;
+        let catalog = guard
+            .as_mut()
+            .ok_or_else(|| "应用目录尚未就绪，请稍后再试".to_string())?;
+        catalog.trash(id)
+    }
 }
 
 #[derive(Serialize)]
@@ -88,6 +99,11 @@ fn launch_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
 #[tauri::command]
 fn reveal_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.reveal(&id)
+}
+
+#[tauri::command]
+fn trash_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.trash(&id)
 }
 
 #[tauri::command]
@@ -364,6 +380,7 @@ pub fn run() {
             list_apps,
             launch_app,
             reveal_app,
+            trash_app,
             load_state,
             save_state,
             runtime_info,

@@ -118,6 +118,25 @@ pub fn reveal(target: &LaunchTarget) -> Result<(), String> {
     }
 }
 
+/// 用系统原生 NSFileManager 把 App 移入废纸篓（可恢复，不直接 remove）。
+pub fn trash(target: &LaunchTarget) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+
+    if !target.path.exists() {
+        return Err("应用文件已不存在，可能已被移动或删除".to_string());
+    }
+    // 不处理 /System、/Applications 里的 Apple 应用由上层 is_system 拦截；这里再兜底阻止系统卷。
+    let path = target.path.to_string_lossy();
+    if target.path.starts_with("/System") {
+        return Err("系统内置应用不可删除".to_string());
+    }
+    let ns_path = NSString::from_str(&path);
+    let url = NSURL::fileURLWithPath(&ns_path);
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|err| format!("无法移到废纸篓：{}", err.localizedDescription()))
+}
+
 fn candidate_roots() -> Vec<PathBuf> {
     let mut roots = vec![
         PathBuf::from("/Applications"),
@@ -364,4 +383,37 @@ fn read_png_data_url(path: &Path) -> Option<String> {
     let bytes = fs::read(path).ok()?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     Some(format!("data:image/png;base64,{encoded}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn trash_moves_file_to_user_trash_and_rejects_system_paths() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let name = format!("unilaunch-trash-probe-{}-{stamp}.app", std::process::id());
+        let source = std::env::temp_dir().join(&name);
+        fs::write(&source, b"probe").expect("创建废纸篓测试文件");
+        let target = LaunchTarget {
+            path: source.clone(),
+        };
+
+        trash(&target).expect("原生 NSFileManager 应能把测试文件移到废纸篓");
+        assert!(!source.exists(), "原路径应已被移走");
+        if let Some(home) = dirs::home_dir() {
+            // 清理测试产生的废纸篓条目，避免污染用户废纸篓。
+            let trashed = home.join(".Trash").join(&name);
+            let _ = fs::remove_file(trashed);
+        }
+
+        let system = LaunchTarget {
+            path: PathBuf::from("/System/Applications/Calculator.app"),
+        };
+        assert!(trash(&system).is_err(), "系统卷路径必须被拒绝");
+    }
 }
