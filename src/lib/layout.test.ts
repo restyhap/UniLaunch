@@ -107,6 +107,15 @@ describe('computeLayout · automatic defaults', () => {
     expect(withoutLabels.labelH).toBe(0);
   });
 
+  it('reserves safeBottom for Sidebar bottom bar without changing width capacity', () => {
+    const base = { iconSize: 'lg' as const, columns: 11 as const, rows: 'auto' as const, showLabels: true };
+    const full = computeLayout(2056, 1329, base);
+    const withSidebar = computeLayout(2056, 1329, { ...base, safeBottom: 160 });
+    expect(full.rows).toBe(8);
+    expect(withSidebar.rows).toBe(7);
+    expect(withSidebar.cols).toBe(full.cols);
+  });
+
   it('keeps reasonable minimums for tiny viewports', () => {
     const layout = computeLayout(200, 200, {
       iconSize: 'lg',

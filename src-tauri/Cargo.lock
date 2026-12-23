@@ -3737,11 +3737,12 @@ checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unilaunch"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "base64 0.22.1",
  "cc",
  "dirs 6.0.0",
+ "objc2",
  "objc2-foundation",
  "plist",
  "png",

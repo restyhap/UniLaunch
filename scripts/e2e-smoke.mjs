@@ -189,6 +189,14 @@ async function main() {
       ['flex-start', 'start', 'flow-start'].includes(alignment.layer) && alignment.grid === 'start',
       `应用不足一页时应从顶部向下排列（layer=${alignment.layer}, grid=${alignment.grid}）`,
     );
+    const clipping = await page.locator('.pages-view').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { overflow: style.overflow, clipPath: style.clipPath };
+    });
+    ok(
+      clipping.overflow !== 'hidden' && clipping.clipPath.includes('-32px'),
+      `分页容器应仅在水平方向裁剪，顶部留出悬停放大余量（overflow=${clipping.overflow}, clip=${clipping.clipPath}）`,
+    );
     const figmaIcon = page.locator('[data-tile-id="demo-figma"] .tile-icon-wrap');
     await page.locator('[data-tile-id="demo-figma"]').hover();
     await page.waitForTimeout(320);
@@ -462,14 +470,13 @@ async function main() {
     await waitForSettings(page, (s) => s.hidden.length === 0, '撤销隐藏写入持久化');
 
     // ------------------------------------------------------------------
-    // 7. 整理模式：拖放排序 + 隐藏按钮 + 完成
+    // 7. 常态直接拖放排序（无“整理布局”按钮与编辑模式）
     // ------------------------------------------------------------------
-    await page.getByRole('button', { name: '整理布局' }).click();
-    await page.locator('.launcher-grid.is-editing').waitFor();
     ok(
-      (await page.locator('.pages-slide.is-active .tile-hide').count()) ===
-        (await page.locator('.pages-slide.is-active .tile[data-kind="app"]').count()),
-      '整理模式每个应用应有隐藏按钮（文件夹不显示隐藏按钮）',
+      (await page.locator('button[aria-label="整理布局"]').count()) === 0 &&
+        (await page.locator('button[aria-label="重新扫描应用"]').count()) === 0 &&
+        (await page.locator('.tile-hide').count()) === 0,
+      '顶部应移除整理布局与刷新按钮，界面无 × 隐藏按钮（隐藏统一走右键菜单）',
     );
     const beforeDrag = await page.locator('.pages-slide.is-active .tile').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-tile-id')),
@@ -495,15 +502,7 @@ async function main() {
       figmaOrder.indexOf('demo-figma') > figmaOrder.indexOf('demo-firefox'),
       '拖放后页面上的图块顺序应同步更新',
     );
-    // 整理模式中用 × 隐藏再撤销
-    await page.locator('.tile-slot:has([data-tile-id="demo-figma"]) .tile-hide').click();
-    await page.locator('[data-tile-id="demo-figma"]').waitFor({ state: 'detached' });
-    await page.locator('.toast-action').last().click();
-    await page.locator('[data-tile-id="demo-figma"]').waitFor();
-    checks += 1;
-    await page.getByRole('button', { name: '完成整理' }).click();
-    await page.locator('.launcher-grid.is-editing').waitFor({ state: 'detached' });
-    await waitForSettings(page, (s) => s.sortBy === 'custom' && s.hidden.length === 0, '完成整理后状态正确');
+    await waitForSettings(page, (s) => s.sortBy === 'custom' && s.hidden.length === 0, '拖放排序后状态正确');
 
     // ------------------------------------------------------------------
     // 8. 设置抽屉：开关 / 壁纸 / 主题 / 图标大小 / 列数 / 焦点还原
@@ -668,6 +667,54 @@ async function main() {
       (s) => s.renamed['demo-figma'] === undefined && !s.hidden.includes('demo-figma'),
       '删除应用后清理本地重命名/隐藏记录',
     );
+
+    // ------------------------------------------------------------------
+    // 12. 三页场景：分页点、键盘与滚轮都能逐页正常切换（不连跳）
+    // ------------------------------------------------------------------
+    await page.evaluate((key) => {
+      const raw = window.localStorage.getItem(key);
+      const data = raw ? JSON.parse(raw) : { version: 2, settings: {} };
+      data.settings = { ...(data.settings || {}), columns: 4, rows: 'auto', iconSize: 'md' };
+      window.localStorage.setItem(key, JSON.stringify(data));
+    }, STORAGE_KEY);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.pages-slide.is-active .launcher-grid').waitFor({ state: 'visible' });
+    ok((await page.locator('.page-dot').count()) === 3, '4 列设置下 55 项应分成 3 页');
+    await page.locator('button[aria-label="第 3 页"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '2' &&
+        document.querySelector('.pages-track')?.style.transform.includes('-200%'),
+    );
+    ok(true, '点击第 3 页应切到第三页且轨道位移 -200%');
+    await page.locator('button[aria-label="第 2 页"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '1' &&
+        document.querySelector('.pages-track')?.style.transform.includes('-100%'),
+    );
+    ok(true, '点击第 2 页应切回第二页且轨道位移 -100%');
+    await page.locator('button[aria-label="第 1 页"]').click();
+    await page.waitForFunction(() => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '0');
+    // 连续两次真实横向手势（中间越过衰减尾再加速）应依次到第 2、3 页，不连跳。
+    for (let pageIndex = 1; pageIndex <= 2; pageIndex += 1) {
+      await page.evaluate(() => {
+        const stage = document.querySelector('.stage');
+        const deltas = [90, 76, 62, 48, 34, 22, 13, 7];
+        deltas.forEach((deltaX, index) => {
+          window.setTimeout(() => {
+            stage?.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY: 0, bubbles: true }));
+          }, index * 24);
+        });
+      });
+      await page.waitForFunction(
+        (expected) =>
+          document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === String(expected),
+        pageIndex,
+      );
+      await delay(220);
+    }
+    ok(true, '三页下连续两次横向滚动手势应逐页切换，不会因惯性连跳到第三页或卡住');
 
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);
 

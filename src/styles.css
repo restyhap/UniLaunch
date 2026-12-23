@@ -619,7 +619,10 @@ select:focus-visible {
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  /* 水平方向裁掉轨道两侧的相邻页，但顶部向外放宽 32px，
+     让第一行文件夹/应用悬停上浮与放大不被切掉。 */
+  overflow: visible;
+  clip-path: inset(-32px 0 0 0);
 }
 
 /* 整页横向轨道：翻页时整个 pages-track 位移，页内所有应用随页面一起滑动。 */
@@ -1241,6 +1244,12 @@ select:focus-visible {
   padding: 0 var(--side-pad, 56px) 6px;
   color: #ffffff;
   pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* Sidebar 的底栏是屏幕底部独立浮层：整窗仍铺满屏幕，但分页点等底部控件抬高避让。 */
+.app[data-sidebar="true"] .footer {
+  margin-bottom: 8px;
 }
 
 .footer > * {

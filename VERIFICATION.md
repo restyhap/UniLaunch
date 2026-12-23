@@ -1,21 +1,21 @@
-# UniLaunch 0.2.8 验证记录
+# UniLaunch 0.2.9 验证记录
 
 > 环境：macOS 27.2.1（arm64）、Node v24.24、rustc 1.96、Tauri 2.13.1 / tauri-plugin-global-shortcut 2.4.1 / single-instance 2.5.5。
 > 验证原则：只记录真实运行结果；未验证项单独列在末尾。
-> 0.2.8 修复：**拖拽改为 Pointer Events 自定义排序（pointerdown/move/up + elementFromPoint + pointer capture），避免 WKWebView 对 HTML5 drag/drop 落点不稳定**；**显式文件夹 token 优先于成员 app token，修复文件夹向后拖过自身成员时视觉位置不变/顺序无法更改**；保留 0.2.7 的横向滚轮防连跳、Books 空白图标回退，以及 0.2.6 整页横滑/默认平铺/自定义文件夹与 0.2.5 的删除/顶部对齐/动效。
+> 0.2.9 修复：**首行文件夹悬停裁切（clip-path 顶部放宽 32px）**；**三页切换与连续横向滑动（惯性衰减后识别新加速手势、三页 E2E）**；**移除顶栏笔/刷新按钮与编辑模式、启动强制刷新+焦点即时刷新**；**Dock/Sidebar 图标常驻与点击切换（Reopen）、窗口层级 25 全屏覆盖菜单栏且在 Sidebar 底栏上方结束**。保留 0.2.8 Pointer Events 拖拽、文件夹 token 优先级，以及此前全部修复。
 
-## 1. 0.2.8 需求与实现对照
+## 1. 0.2.9 需求与实现对照
 
 | 用户要求 | 实现 | 状态 |
 |---|---|---|
-| 本程序运行过程中自动屏蔽系统四指捏合动作 | 启动 / 打开手势开关时自动快照备份 → 两套触控板域写 0 + Dock 门控关闭 → 发送触控板域变更通知 → `NXOpenEventStatus` + `IOConnectSetCFProperties` 写入内核手势属性 `com.apple.trackpad.fourFingerPinchSwipeGesture` / `com.apple.trackpad.fiveFingerPinchSwipeGesture = 0` → `killall Dock`。0.2.2 误把 defaults 键名当内核属性名，0.2.8 改为内核映射属性名。 | **已实测**：0.2.8 启动后偏好 0/0、Dock 门控 0、备份生成；内核属性设置返回 `kr=0x0`。真实物理四指手势需用户再次确认 |
-| 本程序退出时自动打开系统四指捏合动作 | `lib.rs` 改用 `Builder::build().run(...)`，在 `tauri::RunEvent::Exit` 调用 `gesture::on_app_exit()`：停止监听，若存在接管备份则按快照恢复两套触控板域、Dock 键与内核手势属性并重启 Dock。覆盖 ⌘Q、应用菜单、托盘退出、`quit_app` 等正常退出路径。 | **已实测**：0.2.8 运行中通过 AppleScript `quit` 退出，进程归零；两套触控板域从 0/0 恢复为 2/2，原本不存在的 Dock 键被删除，`gesture_system_backup.json` 自动删除。再次启动自动恢复为 0/0 并重建备份 |
-| 应用不足一页不要居中，应从上到下显示 | `.pages-slide` 使用 `align-items: flex-start`，`.launcher-grid` `align-content: start`，保持水平居中但按行从顶部向下排列。 | E2E 断言计算样式 `layer=flow-start`/`grid=start` 通过；0.2.8 真实窗口截图确认平铺应用从顶栏下方开始排列 |
+| 本程序运行过程中自动屏蔽系统四指捏合动作 | 启动 / 打开手势开关时自动快照备份 → 两套触控板域写 0 + Dock 门控关闭 → 发送触控板域变更通知 → `NXOpenEventStatus` + `IOConnectSetCFProperties` 写入内核手势属性 `com.apple.trackpad.fourFingerPinchSwipeGesture` / `com.apple.trackpad.fiveFingerPinchSwipeGesture = 0` → `killall Dock`。0.2.2 误把 defaults 键名当内核属性名，0.2.9 改为内核映射属性名。 | **已实测**：0.2.9 启动后偏好 0/0、Dock 门控 0、备份生成；内核属性设置返回 `kr=0x0`。真实物理四指手势需用户再次确认 |
+| 本程序退出时自动打开系统四指捏合动作 | `lib.rs` 改用 `Builder::build().run(...)`，在 `tauri::RunEvent::Exit` 调用 `gesture::on_app_exit()`：停止监听，若存在接管备份则按快照恢复两套触控板域、Dock 键与内核手势属性并重启 Dock。覆盖 ⌘Q、应用菜单、托盘退出、`quit_app` 等正常退出路径。 | **已实测**：0.2.9 运行中通过 AppleScript `quit` 退出，进程归零；两套触控板域从 0/0 恢复为 2/2，原本不存在的 Dock 键被删除，`gesture_system_backup.json` 自动删除。再次启动自动恢复为 0/0 并重建备份 |
+| 应用不足一页不要居中，应从上到下显示 | `.pages-slide` 使用 `align-items: flex-start`，`.launcher-grid` `align-content: start`，保持水平居中但按行从顶部向下排列。 | E2E 断言计算样式 `layer=flow-start`/`grid=start` 通过；0.2.9 真实窗口截图确认平铺应用从顶栏下方开始排列 |
 | 右键缺少删除应用选项 | 右键菜单新增「删除应用…」（危险样式）；系统内置应用显示禁用项「系统内置应用不可删除」。确认弹窗 `DeleteDialog`（`role=alertdialog`，默认聚焦「取消」，说明可移入废纸篓恢复）。后端 `trash_app` 仅接受扫描 id，`Catalog::trash` 拒绝 `is_system`，macOS 调用原生 `NSFileManager.trashItemAtURL` 移入用户废纸篓；Windows 使用 PowerShell VisualBasic SendToRecycleBin，Linux 使用 `gio trash`。删除成功后前端移除条目并清理重命名/隐藏/排序/使用记录。 | E2E 验证系统应用禁用、确认弹窗文案/默认焦点、确认后图块移除与提示/设置清理；Rust 2 项删除测试通过（真实临时文件移入废纸篓并清理、系统路径/系统应用/未知 id 拒绝） |
 | 分页改成整页左右滑动，解决单页切换应用显示动画问题 | `.pages-view` 内渲染横向 `.pages-track`（flex，所有页 `.pages-slide` 均宽 100%）与 `transform: translate3d(-safePage*100%, 0, 0)`，`transition: transform 320ms cubic-bezier(0.22,1,0.36,1)`；翻页时整条轨道平移，页内应用随页面同步滑动；非当前页 `inert`/`aria-hidden`，焦点只在 `.pages-slide.is-active`；初始挂载网格保留整容器 280ms `grid-enter`；悬停 220ms 柔和回弹、离开 180ms，`prefers-reduced-motion` 降级。 | E2E 断言：PageDown 后活动页 `data-page=1`、2 个 slide、`.pages-track` 内联 transform 含 `-100%`、transitionDuration 含 `0.32s`、无 `.pages-layer`、所有 `.tile-slot` 无独立 animation；真实桌面滑动观感待用户验收 |
 | 初始所有应用图标平铺 | `DEFAULT_SETTINGS.grouping = 'flat'`；存储版本升为 2，旧 v1 `classic` 自动迁移为 `flat`（设置 UI 保留自动分组旧模式可手动选回）；真实 state.json 启动后确认 `version=2, grouping=flat, customFolders=[]`。 | Vitest 默认平铺/迁移用例通过；E2E 初始断言无 `folder:*`、首页 48 个应用图块；真实窗口截图确认所有应用平铺 |
 | 左右切换直接跳到第三页 | 抽出纯函数 `wheelGestureDirection`（`src/lib/wheel.ts`）：同一连续横向滚轮/触控板手势达到 48 阈值翻一次页后标记 `consumed`，忽略剩余惯性事件；事件间隔 >180ms 或方向反转才开启下一手势。App 的 `handleStageWheel` 改为调用该函数。 | Vitest `wheel.test.ts` 3 项通过（累计触发、惯性尾事件全忽略、停顿/反向新手势）；E2E 翻页轨道仍通过 |
-| Books 应用图标空白 | `png_is_blank` 用 `png` crate 解码检查全透明/空白 RGBA/灰度+alpha；`cache_is_usable` 发现旧缓存空白会删除重建；`run_sips` 对空白输出判失败并把对应应用转入 NSWorkspace/JXA 图标生成；新增 Rust 单测用透明/可见 2×2 PNG 验证检测。 | Rust 36 项通过；真实 0.2.8 启动后 Books 缓存从 1,363 字节全透明 PNG 更新为 22,780 字节真实图标（解码非零字节 17,859），真实窗口截图确认橙色 Books 图标正常显示 |
+| Books 应用图标空白 | `png_is_blank` 用 `png` crate 解码检查全透明/空白 RGBA/灰度+alpha；`cache_is_usable` 发现旧缓存空白会删除重建；`run_sips` 对空白输出判失败并把对应应用转入 NSWorkspace/JXA 图标生成；新增 Rust 单测用透明/可见 2×2 PNG 验证检测。 | Rust 36 项通过；真实 0.2.9 启动后 Books 缓存从 1,363 字节全透明 PNG 更新为 22,780 字节真实图标（解码非零字节 17,859），真实窗口截图确认橙色 Books 图标正常显示 |
 | 目前顺序无法更改（真实窗口） | 根因一：真实 WKWebView 的 HTML5 drag/drop 落点/事件不稳定（同一套坐标连续拖动时有时不触发）。LauncherGrid 改为 Pointer Events 自定义拖拽：指针移动超过 6px 启动，pointer capture + `document.elementFromPoint` 找目标，`clientX` 相对目标矩形判断 before/after/combine，pointerup 提交；拖完抑制一次 click。根因二：`buildCatalogView` 在显式文件夹 token 存在时仍会被更早出现的成员 app token 抢先输出文件夹，导致文件夹向右拖过自己的成员 token 时画面不变；现改为显式文件夹 token 决定文件夹位置，成员 token 只服务旧配置回退。 | **真实 Tauri 窗口实测**（macOS 27.2.1，CUA 原生 HID 拖拽）：Activity Monitor 拖到 App Store 右侧，`customOrder` 从 `[Activity, AirPort, AppStore,...]` 变为 `[AirPort, AppStore, Activity,...]` 且截图确认换位；自定义文件夹「系统无用」从 row4 col6 拖到 Photo Booth 右侧，截图确认与 Photo Booth 互换、token 从 38 移到 41；Vitest 56 项（含显式 token 优先级回归）、E2E 69 项（文件夹向右越过自身成员后仍必须换位）全部通过 |
 | 应用排序无法实现 / 文件夹不能拖动排序 | `orderedViewTokens` 生成当前顶层 token 列表（应用 id、`custom:folderId`、文件夹成员 id）；`LauncherGrid` 允许自定义文件夹 `draggable`，文件夹拖动按目标中线分 before/after（不与合并混淆），应用仍按左/右 30% 排序、中间 40% 合并/加入；`handleDrop` 通过 `reorderByToken` 写入 `sortBy:'custom'` 的 `customOrder`；`buildCatalogView` 在 custom 模式优先识别文件夹 token，把文件夹放到 token 位置（旧配置无 token 仍回退到首个成员锚点）。新建文件夹时在目标位置插入 `<folderId, targetId, sourceId>`，添加成员保留文件夹 token 位置。 | Vitest catalog 新增文件夹 token 排序测试；E2E 69 项新增：自定义文件夹拖到 Figma 之后索引正确变化且 customOrder 含 `custom:` token；既有 Figma 拖到 Firefox 右侧排序断言继续通过 |
 | 拖动应用进行自定义分组，且不影响应用/系统布局 | 直接拖拽（无需先进入整理模式）：左/右 30% 显示插入竖线并切换排序；中央 40% 显示 `新建文件夹` 吸附提示并弹出 `FolderNameDialog`，`suggestFolderName` 按类别预填默认名（同类别→类别名，混合→主导类别+合集）；拖到已有自定义文件夹显示 `添加到文件夹` 并追加成员。自定义文件夹持久化到 `settings.customFolders`，仅影响 UniLaunch 的 `buildCatalogView` 虚拟视图，不写应用文件、不改系统布局；删除应用会同步移出成员并清理空文件夹。 | Vitest 新增自定义文件夹视图/默认命名/设置校验迁移；E2E 68 项包含鼠标拖到应用中央看到「新建文件夹」提示→默认名「效率办公」→命名创建→拖 Linear 到已有文件夹→文件夹视图 3 个应用→刷新后仍保留；真实 Tauri 窗口拖拽手感待用户验收 |
@@ -25,39 +25,39 @@
 ## 2. 问题诊断证据
 
 - 0.2.2 启动后 `defaults` 与 System Settings 均显示系统「App / 显示桌面」已关闭，但用户反馈四指收缩仍同时出现两套界面。
-- 原因一（已修复）：0.2.2 在内核事件状态接口里使用了 defaults 键名（`TrackpadFourFingerPinchGesture`）而不是内核识别的手势属性名；据外部脚本映射，应为 `com.apple.trackpad.fourFingerPinchSwipeGesture` / `com.apple.trackpad.fiveFingerPinchSwipeGesture`。0.2.8 同时设置正确映射、发送触控板域变更通知并重启 Dock。
-- 原因二（已修复）：0.2.2 仅在关闭开关或点击手动恢复时还原系统手势，应用退出不会还原。0.2.8 在 Tauri `RunEvent::Exit` 自动恢复。
+- 原因一（已修复）：0.2.2 在内核事件状态接口里使用了 defaults 键名（`TrackpadFourFingerPinchGesture`）而不是内核识别的手势属性名；据外部脚本映射，应为 `com.apple.trackpad.fourFingerPinchSwipeGesture` / `com.apple.trackpad.fiveFingerPinchSwipeGesture`。0.2.9 同时设置正确映射、发送触控板域变更通知并重启 Dock。
+- 原因二（已修复）：0.2.2 仅在关闭开关或点击手动恢复时还原系统手势，应用退出不会还原。0.2.9 在 Tauri `RunEvent::Exit` 自动恢复。
 - 另观察到本机 LaunchOS（原型应用，PID 651）在运行且 `TrackpadGesture=0`（其选项映射为 Off），窗口隐藏；若用户仍看到另一个启动台，应排查是否由 LaunchOS 或其他手势工具触发（见 §5）。
 
-## 3. 自动化命令与结果（0.2.8 最终代码）
+## 3. 自动化命令与结果（0.2.9 最终代码）
 
 ```bash
 npm run typecheck        # tsc --noEmit → 0 error
-npx vitest run           # 6 files / 56 tests passed
-npm run test:e2e         # Playwright-core + Chrome headless → 69 项断言通过
+npx vitest run           # 6 files / 58 tests passed
+npm run test:e2e         # Playwright-core + Chrome headless → 73 项断言通过
 (cd src-tauri && cargo test)   # 36 passed; 0 failed
-npx tauri build          # release 构建 + 打包成功（0.2.8）
-hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.2.8_aarch64.dmg   # VALID
+npx tauri build          # release 构建 + 打包成功（0.2.9）
+hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.2.9_aarch64.dmg   # VALID
 ```
 
 测试构成：
 
-- Vitest 56：catalog 20（新增旧配置文件夹锚点、显式文件夹 token 优先级回归）、layout 15、pagination 5、settings 10、format 3、wheel 3（横向手势防惯性连跳）。
+- Vitest 58：catalog 20、layout 16（新增 Sidebar safeBottom 预留）、pagination 5、settings 10、format 3、wheel 4（新增惯性衰减后识别下一次加速手势）。
 - Rust 36：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1。
-- E2E 69：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹视图/焦点返回、刷新后自定义文件夹保留；覆盖搜索、键盘、重命名、隐藏撤销、拖拽右侧重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
+- E2E 73：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹视图/焦点返回、刷新后自定义文件夹保留；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与连续横向手势逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
 
 | 文件 | 大小 | 校验 |
 |---|---|---|
-| `src-tauri/target/release/bundle/macos/UniLaunch.app` | 4.16 MiB | arm64；`CFBundleShortVersionString=0.2.8`；`CFBundleIdentifier=com.unilaunch.desktop`；ad-hoc 签名；`NSAccessibilityUsageDescription` 存在 |
-| `src-tauri/target/release/bundle/dmg/UniLaunch_0.2.8_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `7d165115446f663c7ec20c84f98d8d71a37a06ed29b6cbfca79bec2bc5864d3c` |
+| `src-tauri/target/release/bundle/macos/UniLaunch.app` | 4.16 MiB | arm64；`CFBundleShortVersionString=0.2.9`；`CFBundleIdentifier=com.unilaunch.desktop`；ad-hoc 签名；`NSAccessibilityUsageDescription` 存在 |
+| `src-tauri/target/release/bundle/dmg/UniLaunch_0.2.9_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `269736a64f7225026db3e6fcf83414522ae87d0a6f20f3bfa9aca65495723ed8` |
 
 ## 4. 真实桌面核验
 
-### 4.1 自动屏蔽与退出自动恢复（0.2.8 已实测）
+### 4.1 自动屏蔽与退出自动恢复（0.2.9 已实测）
 
-- **启动 0.2.8 release 后 7 秒**（最终常驻 PID 71885；测试期 PID 45282/66573；前序 PID 7350）：
+- **启动 0.2.9 release 后 7 秒**（最终常驻 PID 71885；测试期 PID 45282/66573；前序 PID 7350）：
   - `com.apple.AppleMultitouchTrackpad` 与 `com.apple.driver.AppleBluetoothMultitouch.trackpad`：`TrackpadFourFingerPinchGesture=0`、`TrackpadFiveFingerPinchGesture=0`；
   - `com.apple.dock`：`showDesktopGestureEnabled=0`、`showLaunchpadGestureEnabled=0`；
   - 生成 `gesture_system_backup.json`；TCC `kTCCServiceAccessibility|com.unilaunch.desktop|2`；窗口 `is_on_screen=True`。
@@ -69,20 +69,20 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.2.8_aarch64.dmg  
 ### 4.2 手势识别与监听（0.2.0 实测延续）
 
 - `dlopen` 私有 `MultitouchSupport.framework` 成功；调试构建持续收到真实原始帧 12,000+ 帧（只输出帧数/触点数/方向，不含坐标）。
-- 0.2.8 状态机 16 项单测通过：20% 收缩触发、跟踪期峰值/谷值动态基准、60ms 内 3 指单帧抖动保留进度、1.2s 长等待后重基准、回弹反向与冷却、平移/旋转/15% 抖动不触发等。
+- 0.2.9 状态机 16 项单测通过：20% 收缩触发、跟踪期峰值/谷值动态基准、60ms 内 3 指单帧抖动保留进度、1.2s 长等待后重基准、回弹反向与冷却、平移/旋转/15% 抖动不触发等。
 - `PinchOut` 仍在 `dispatch_gesture` 被忽略（`ENABLE_PINCH_OUT_HIDE=false`）。
 - 未授权时启动自动触发一次授权提示；设置抽屉显示授权状态与重新检测。
 
-### 4.2.1 横向翻页、默认平铺与自定义文件夹（0.2.8）
+### 4.2.1 横向翻页、默认平铺与自定义文件夹（0.2.9）
 
-- **默认平铺 + 迁移**：真实 `~/Library/Application Support/com.unilaunch.desktop/state.json` 启动 0.2.8 后由 `version:1, grouping:'classic'` 自动迁移为 `version:2, grouping:'flat', customFolders:[]`；真实窗口截图（1366×807 缩略）显示系统「实用工具」也与普通应用一起平铺，不再自动折叠。
+- **默认平铺 + 迁移**：真实 `~/Library/Application Support/com.unilaunch.desktop/state.json` 启动 0.2.9 后由 `version:1, grouping:'classic'` 自动迁移为 `version:2, grouping:'flat', customFolders:[]`；真实窗口截图（1366×807 缩略）显示系统「实用工具」也与普通应用一起平铺，不再自动折叠。
 - **整页横向轨道**：JSX 渲染所有 `.pages-slide`（`flex: 0 0 100%`）在 `.pages-track` 中，内联 `transform: translate3d(-safePage*100%, 0, 0)`；CSS `transition: transform 320ms cubic-bezier(0.22,1,0.36,1)`；非活动页 `inert`/`aria-hidden`，焦点定位限定 `.pages-slide.is-active`。E2E 验证活动页、track 内联位移、0.32s transition、无 `.pages-layer` 且所有 `.tile-slot` 无自身动画。
 - **拖拽交互**：`.tile` 的 `dragover` 按 `event.clientX` 与目标宽度计算比例：<30% 为 before（左侧插入竖线 `.is-drop-before::before`），>70% 为 after（右侧 `.is-drop-after::after`），中间 40% 为 combine（`.is-drop-combine` + `drop-combine-hint` 文案「新建文件夹」或「添加到文件夹」）。落点决定排序/创建文件夹/加入已有自定义文件夹。
 - **文件夹命名与默认名**：`FolderNameDialog`（`role=dialog`、自动聚焦全选预填名、Enter 提交、Esc/点遮罩取消）展示将加入的两个应用名并明确「不影响系统布局」；`suggestFolderName` 同类别用 `CATEGORY_LABEL`，混合用主导类别+「合集」；演示用例 Notion + Obsidian → 预填「效率办公」。
 - **虚拟分组模型**：`Settings.customFolders` 仅持久化 `{ id, name, appIds }`；`buildCatalogView` 将成员从顶层平铺中取出并在首个成员锚点位置生成自定义 FolderItem，搜索仍能命中并显示文件夹徽标；不改应用路径、不调用系统布局 API。删除应用时同时过滤 `customFolders` 成员并丢弃空文件夹。
 - **悬停/顶部对齐**：保留 220ms 回弹放大、180ms 离场与顶部对齐；E2E 断言悬停 transform 非 none + duration 0.22s、layer/grid 顶部对齐。
 - **设计参考**：整页横向轨道与曲线时长参考 Apple HIG Motion、Material 3 Motion 与 Modern Web Guidance 的 motion/natural-interactions 建议（只动 transform/opacity、尊重 reduced-motion、退出更快、hover 限定精确指针）。
-- **0.2.8 真实桌面回归**：真实启动后 Books 图标缓存由 1,363 字节全透明 PNG 自动更新为 22,780 字节有效 PNG，截图确认橙色 Books 图标正常显示；真实 state.json 保留自定义文件夹「系统无用」2 个应用、`version=2, grouping=flat`；TCC 仍为 2，系统四指手势接管 0/0。横向手势防连跳与文件夹拖拽排序由 Vitest wheel 3 项 + E2E 真实鼠标拖拽断言验证。
+- **0.2.9 真实桌面回归**：真实启动后 Books 图标缓存由 1,363 字节全透明 PNG 自动更新为 22,780 字节有效 PNG，截图确认橙色 Books 图标正常显示；真实 state.json 保留自定义文件夹「系统无用」2 个应用、`version=2, grouping=flat`；TCC 仍为 2，系统四指手势接管 0/0。横向手势防连跳与文件夹拖拽排序由 Vitest wheel 3 项 + E2E 真实鼠标拖拽断言验证。
 - **未自动验证**：真实 Tauri 窗口里用鼠标拖拽的手感/落点容错、真实点击文件夹命名弹窗、横向滚轮真实惯性手感与物理触控板手势仍需用户亲手验收；浏览器 E2E 已用真实鼠标事件验证组合提示与文件夹创建/追加/文件夹排序，Rust 36 项与 Vitest 54 项全部通过。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）

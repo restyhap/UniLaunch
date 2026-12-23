@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { FolderPlus, X } from 'lucide-react';
+import { FolderPlus } from 'lucide-react';
 import type { FolderItem } from '../lib/catalog';
 import type { LayoutMetrics } from '../lib/layout';
 import type { AppEntry } from '../lib/types';
@@ -31,7 +31,6 @@ interface LauncherGridProps {
   entries: GridEntry[];
   layout: LayoutMetrics;
   showLabels: boolean;
-  editing: boolean;
   draggableApps: boolean;
   animateIn: boolean;
   launchingId: string | null;
@@ -39,7 +38,6 @@ interface LauncherGridProps {
   dropTarget: DropTarget | null;
   onActivate: (entry: GridEntry) => void;
   onContextMenu: (entry: GridEntry, event: MouseEvent<HTMLDivElement>) => void;
-  onHide: (entry: GridEntry) => void;
   onDragStart: (entry: GridEntry) => void;
   onDragOver: (entry: GridEntry, mode: DropMode) => void;
   onDragLeave: () => void;
@@ -84,7 +82,6 @@ export function LauncherGrid({
   entries,
   layout,
   showLabels,
-  editing,
   draggableApps,
   animateIn,
   launchingId,
@@ -92,7 +89,6 @@ export function LauncherGrid({
   dropTarget,
   onActivate,
   onContextMenu,
-  onHide,
   onDragStart,
   onDragOver,
   onDragLeave,
@@ -212,7 +208,7 @@ export function LauncherGrid({
 
   return (
     <div
-      className={`launcher-grid ${animateIn ? 'animate-in' : ''} ${editing ? 'is-editing' : ''}`}
+      className={`launcher-grid ${animateIn ? 'animate-in' : ''}`}
       style={gridStyle}
       role="group"
       aria-label="应用网格"
@@ -285,20 +281,6 @@ export function LauncherGrid({
                 <FolderPlus size={13} />
                 {entry.kind === 'folder' ? '添加到文件夹' : '新建文件夹'}
               </span>
-            ) : null}
-            {editing && entry.kind === 'app' && entry.app ? (
-              <button
-                type="button"
-                className="tile-hide"
-                aria-label={`隐藏 ${entry.label}`}
-                title={`隐藏 ${entry.label}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onHide(entry);
-                }}
-              >
-                <X size={12} strokeWidth={3} aria-hidden="true" />
-              </button>
             ) : null}
           </div>
         );

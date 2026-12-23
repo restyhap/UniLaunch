@@ -27,4 +27,18 @@ describe('wheelGestureDirection', () => {
     expect(wheelGestureDirection(state, -60, 1030)).toBe(-1);
     expect(wheelGestureDirection(state, 60, 1300)).toBe(1);
   });
+
+  it('detects a fresh swipe re-accelerating after a decaying inertia tail', () => {
+    const state = createWheelState();
+    expect(wheelGestureDirection(state, 90, 1000)).toBe(1);
+    // 惯性衰减：60 -> 45 -> 30 -> 18 -> 10 -> 4，均被忽略。
+    for (const delta of [60, 45, 30, 18, 10, 4]) {
+      expect(wheelGestureDirection(state, delta, 1000 + 20)).toBe(0);
+    }
+    // 仍未静默 180ms，但新的滑动让事件幅度重新增大（4 -> 24 -> 34）：开启第二页翻页。
+    expect(wheelGestureDirection(state, 24, 1000 + 30)).toBe(0);
+    expect(wheelGestureDirection(state, 34, 1000 + 40)).toBe(1);
+    // 新手势内后续惯性尾事件继续被忽略。
+    expect(wheelGestureDirection(state, 30, 1000 + 50)).toBe(0);
+  });
 });

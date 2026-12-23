@@ -4,7 +4,7 @@ mod state;
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -81,6 +81,26 @@ struct RuntimeInfo {
     cache_dir: String,
     hotkey: Option<String>,
     default_hotkey: &'static str,
+    /// macOS 正在运行 Sidebar（Dock/底栏替代工具）时为 true，前端据此给底栏预留安全区。
+    sidebar_active: bool,
+}
+
+fn sidebar_active() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // Sidebar 的底部栏是独立进程的窗口；检测它是否存在即可避免分页点被其遮挡。
+        Command::new("/usr/bin/pgrep")
+            .args(["-x", "Sidebar"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 #[tauri::command]
@@ -127,6 +147,7 @@ fn runtime_info(state: State<'_, AppState>) -> RuntimeInfo {
         cache_dir: state.cache_dir.to_string_lossy().to_string(),
         hotkey,
         default_hotkey: DEFAULT_HOTKEY,
+        sidebar_active: sidebar_active(),
     }
 }
 
@@ -167,8 +188,8 @@ fn set_global_hotkey(
 }
 
 #[tauri::command]
-fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
-    window.hide().map_err(|err| err.to_string())
+fn hide_window(app: AppHandle) {
+    hide_main_window(&app);
 }
 
 #[tauri::command]
@@ -251,13 +272,57 @@ fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("无法打开目录：{err}"))
 }
 
+/// 把窗口铺成整屏启动台（不新建 Space、不改系统就绪的菜单栏/Dock 偏好）：
+/// - 窗口层级设为 25，高于菜单栏(24)与 Dock(20)，因此顶部菜单栏被完全覆盖；
+/// - Sidebar 运行时其底栏位于屏幕底部约 90pt，窗口底边停在底栏上方，保证底栏图标仍可见可点，
+///   也不会出现窗口被系统约束在菜单栏下方的问题；
+/// - Sidebar 未运行时窗口覆盖整块屏幕。
+#[cfg(target_os = "macos")]
+fn apply_launcher_window(window: &tauri::WebviewWindow) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+    let Ok(ptr) = window.ns_window() else {
+        return;
+    };
+    let ns_window = ptr.cast::<AnyObject>();
+    let sidebar = sidebar_active();
+    let bottom_reserve: f64 = if sidebar { 90.0 } else { 0.0 };
+    unsafe {
+        let screen: *mut AnyObject = msg_send![ns_window, screen];
+        let screen = if screen.is_null() {
+            let cls = objc2::class!(NSScreen);
+            msg_send![cls, mainScreen]
+        } else {
+            screen
+        };
+        if screen.is_null() {
+            return;
+        }
+        let frame: NSRect = msg_send![screen, frame];
+        // Cocoa 原点在左下角：底部留给 Sidebar，高度向上延伸到屏幕顶端（覆盖菜单栏区域）。
+        let target = NSRect::new(
+            NSPoint::new(frame.origin.x, frame.origin.y + bottom_reserve),
+            NSSize::new(frame.size.width, frame.size.height - bottom_reserve),
+        );
+        let _: () = msg_send![ns_window, setLevel: 25_i64];
+        let _: () = msg_send![ns_window, setCollectionBehavior: 1_usize];
+        let _: () = msg_send![ns_window, setFrame: target, display: true];
+    }
+}
+
+/// 显示启动台：铺满屏幕（Sidebar 底栏上方）并聚焦。
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        apply_launcher_window(&window);
         let _ = window.show();
         let _ = window.set_focus();
     }
 }
 
+/// 隐藏启动台：窗口隐藏后 Dock/Sidebar 图标保持常驻，可再次点击唤回。
 pub(crate) fn hide_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
@@ -269,10 +334,9 @@ fn toggle_main_window(app: &AppHandle) {
         let visible = window.is_visible().unwrap_or(false);
         let focused = window.is_focused().unwrap_or(false);
         if visible && focused {
-            let _ = window.hide();
+            hide_main_window(app);
         } else {
-            let _ = window.show();
-            let _ = window.set_focus();
+            show_main_window(app);
         }
     }
 }
@@ -423,7 +487,14 @@ pub fn run() {
             gesture::initialize(handle.clone(), gesture_enabled, gesture_config_dir);
             setup_tray(app)?;
             #[cfg(target_os = "macos")]
-            install_app_menu(&handle)?;
+            {
+                // 显式保持 Regular：应用隐藏窗口后仍常驻 Dock / Sidebar 底栏，可再次点击图标切换。
+                let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
+                install_app_menu(&handle)?;
+                if let Some(window) = app.get_webview_window("main") {
+                    apply_launcher_window(&window);
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -435,10 +506,16 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building UniLaunch");
 
-    // 正常退出（⌘Q、托盘退出、quit_app 命令）时恢复接管前的系统默认四指手势。
-    app.run(|_app_handle, event| {
-        if let tauri::RunEvent::Exit = event {
+    // 正常退出（⌘Q、托盘退出、quit_app 命令）时恢复接管前的系统默认四指手势；
+    // macOS 点击 Dock / Sidebar 底栏图标会触发 Reopen：窗口隐藏时显示，可见且聚焦时隐藏。
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit => {
             gesture::on_app_exit();
         }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => {
+            toggle_main_window(app_handle);
+        }
+        _ => {}
     });
 }

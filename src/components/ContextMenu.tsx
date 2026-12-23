@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { EyeOff, FolderOpen, LayoutDashboard, PencilLine, Play, Trash2 } from 'lucide-react';
+import { EyeOff, FolderOpen, PencilLine, Play, Trash2 } from 'lucide-react';
 import { revealLabel } from '../lib/format';
 import type { GridEntry } from './LauncherGrid';
 
@@ -15,7 +15,6 @@ interface ContextMenuProps {
   onRename: () => void;
   onHide: () => void;
   onTrash: () => void;
-  onArrange: () => void;
 }
 
 interface MenuAction {
@@ -41,7 +40,6 @@ export function ContextMenu({
   onRename,
   onHide,
   onTrash,
-  onArrange,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const firstItemRef = useRef<HTMLButtonElement>(null);
@@ -172,16 +170,6 @@ export function ContextMenu({
           </button>
         );
       })}
-      <div className="context-separator" role="separator" />
-      <button
-        type="button"
-        role="menuitem"
-        className="context-item"
-        onClick={() => run(onArrange)}
-      >
-        <LayoutDashboard size={16} aria-hidden />
-        <span>整理布局</span>
-      </button>
     </div>
   );
 }

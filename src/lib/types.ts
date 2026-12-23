@@ -84,6 +84,8 @@ export interface RuntimeInfo {
   cacheDir: string;
   hotkey: string | null;
   defaultHotkey: string;
+  /** macOS 检测到 Sidebar（底栏替代工具）正在运行，底栏需预留安全区。 */
+  sidebarActive: boolean;
 }
 
 export type GesturePermission = 'granted' | 'denied' | 'unavailable';

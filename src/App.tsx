@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
-import { Check, ChevronLeft, Pencil, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
+import { ChevronLeft, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
 import {
   formatError,
   getGestureStatus,
@@ -144,7 +144,6 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
-  const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [renameTarget, setRenameTarget] = useState<AppEntry | null>(null);
@@ -176,9 +175,10 @@ export default function App() {
   const gestureConflictNoticeRef = useRef(false);
   const wheelRef = useRef(createWheelState());
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
-  const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
-    async () => undefined,
-  );
+  const scanAppsRef = useRef<
+    (options: { force: boolean; announce: boolean; silent?: boolean }) => Promise<void>
+  >(async () => undefined);
+  const lastAutoRefreshRef = useRef(0);
   gestureEnabledRef.current = settings.gestureEnabled;
 
   const refreshGestureStatus = useCallback(async (): Promise<GestureStatus | null> => {
@@ -256,13 +256,13 @@ export default function App() {
   }, [settings, hydrated, pushToast]);
 
   const scanApps = useCallback(
-    async (options: { force: boolean; announce: boolean }): Promise<void> => {
+    async (options: { force: boolean; announce: boolean; silent?: boolean }): Promise<void> => {
       if (scanningRef.current) {
         return;
       }
       scanningRef.current = true;
       setScanning(true);
-      if (!options.announce) {
+      if (!options.announce && !options.silent) {
         setBootError(null);
       }
       try {
@@ -277,8 +277,10 @@ export default function App() {
         const message = formatError(error);
         if (options.announce) {
           pushToast({ tone: 'error', message: `扫描失败：${message}` });
-        } else {
+        } else if (!options.silent) {
           setBootError(message);
+        } else {
+          console.warn('自动刷新应用列表失败', error);
         }
       } finally {
         scanningRef.current = false;
@@ -289,8 +291,10 @@ export default function App() {
   );
   scanAppsRef.current = scanApps;
 
+  // 首次打开即强制扫描一次；窗口每次重新获得焦点（唤出、从 Dock/Sidebar 切回）也自动刷新，无需手动按钮。
   useEffect(() => {
-    void scanApps({ force: false, announce: false });
+    lastAutoRefreshRef.current = Date.now();
+    void scanApps({ force: true, announce: false });
   }, [scanApps]);
 
   useEffect(() => {
@@ -415,9 +419,18 @@ export default function App() {
       }
       setQuery('');
       setOpenFolderId(null);
-      setEditMode(false);
       setContextMenu(null);
       window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      const now = Date.now();
+      if (now - lastAutoRefreshRef.current > 1500) {
+        lastAutoRefreshRef.current = now;
+        void scanAppsRef.current({ force: true, announce: false, silent: true });
+        if (isTauriRuntime()) {
+          void getRuntimeInfo()
+            .then((info) => setRuntime(info))
+            .catch((error: unknown) => console.warn('刷新运行信息失败', error));
+        }
+      }
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
@@ -433,6 +446,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // 派生数据
   // ---------------------------------------------------------------------------
+  const sidebarActive = platform === 'macos' && runtime?.sidebarActive === true;
   const layout = useMemo(
     () =>
       computeLayout(viewport.width, viewport.height, {
@@ -440,6 +454,7 @@ export default function App() {
         columns: settings.columns,
         rows: settings.rows,
         showLabels: settings.showLabels,
+        safeBottom: sidebarActive ? 8 : 0,
       }),
     [
       viewport.width,
@@ -448,6 +463,7 @@ export default function App() {
       settings.columns,
       settings.rows,
       settings.showLabels,
+      sidebarActive,
     ],
   );
 
@@ -519,12 +535,11 @@ export default function App() {
   }, [openFolderId, activeFolder]);
 
   useEffect(() => {
-    if (mode !== 'pages' && editMode) {
-      setEditMode(false);
+    if (mode !== 'pages' && (draggingId !== null || dropTarget !== null)) {
       setDraggingId(null);
       setDropTarget(null);
     }
-  }, [mode, editMode]);
+  }, [mode, draggingId, dropTarget]);
 
   // 翻页 / 进入文件夹 / 退出文件夹后，把焦点还给对应格子。
   useEffect(() => {
@@ -569,7 +584,6 @@ export default function App() {
     pendingFocusRef.current = null;
     if (value.length > 0) {
       setOpenFolderId(null);
-      setEditMode(false);
       setContextMenu(null);
     }
   }
@@ -596,27 +610,6 @@ export default function App() {
     setOpenFolderId(null);
   }
 
-  function startArrange(): void {
-    setQuery('');
-    setOpenFolderId(null);
-    setContextMenu(null);
-    setEditMode(true);
-  }
-
-  function toggleEditMode(): void {
-    if (editMode) {
-      setEditMode(false);
-      setDraggingId(null);
-      setDropTarget(null);
-      return;
-    }
-    if (query.trim().length > 0 || activeFolder !== null) {
-      return;
-    }
-    setContextMenu(null);
-    setEditMode(true);
-  }
-
   async function handleLaunch(app: AppEntry): Promise<void> {
     if (launchBusyRef.current) {
       return;
@@ -640,7 +633,6 @@ export default function App() {
       if (isTauriRuntime() && settings.hideOnLaunch) {
         setQuery('');
         setOpenFolderId(null);
-        setEditMode(false);
         setSettingsOpen(false);
         setContextMenu(null);
         try {
@@ -659,10 +651,7 @@ export default function App() {
     }
   }
 
-  function activateEntry(entry: GridEntry, force = false): void {
-    if (editMode && !force) {
-      return;
-    }
+  function activateEntry(entry: GridEntry): void {
     if (entry.kind === 'folder' && entry.folder) {
       pendingFocusRef.current = 0;
       setQuery('');
@@ -1093,7 +1082,6 @@ export default function App() {
     }
     setQuery('');
     setOpenFolderId(null);
-    setEditMode(false);
     setContextMenu(null);
     void hideWindow().catch((error: unknown) => {
       console.warn('点击空白隐藏窗口失败', error);
@@ -1169,10 +1157,6 @@ export default function App() {
         clearQuery();
       } else if (openFolderId !== null) {
         closeFolder();
-      } else if (editMode) {
-        setEditMode(false);
-        setDraggingId(null);
-        setDropTarget(null);
       } else if (isTauriRuntime()) {
         void hideWindow();
       }
@@ -1311,7 +1295,6 @@ export default function App() {
       if (openFolderId !== null) {
         setOpenFolderId(null);
       }
-      setEditMode(false);
       setQuery((previous) => previous + event.key);
       window.requestAnimationFrame(() => searchInputRef.current?.focus());
     }
@@ -1345,7 +1328,6 @@ export default function App() {
     dropTarget,
     onActivate: activateEntry,
     onContextMenu: handleContextMenu,
-    onHide: hideApplication,
     onDragStart: handleDragStart,
     onDragOver: handleDragOver,
     onDragLeave: handleDragLeave,
@@ -1358,6 +1340,7 @@ export default function App() {
       className="app"
       data-theme={effectiveTheme}
       data-wp={settings.wallpaper}
+      data-sidebar={sidebarActive ? 'true' : 'false'}
       style={appStyle}
       onDragOver={handleDragOverEvent}
     >
@@ -1379,18 +1362,10 @@ export default function App() {
         <>
           <header className="topbar">
             <div className="topbar-left">
-              {editMode ? (
-                <div className="edit-banner" role="status">
-                  <span className="edit-dot" aria-hidden="true" />
-                  <span className="edit-banner-title">整理模式</span>
-                  <span className="edit-banner-sub">拖动排序 · 点 × 隐藏</span>
-                </div>
-              ) : (
-                <div className="brand-chip">
-                  <BrandMark size={24} />
-                  <span className="brand-name">UniLaunch</span>
-                </div>
-              )}
+              <div className="brand-chip">
+                <BrandMark size={24} />
+                <span className="brand-name">UniLaunch</span>
+              </div>
             </div>
             <div className="topbar-center">
               <SearchBar
@@ -1402,41 +1377,6 @@ export default function App() {
               />
             </div>
             <div className="topbar-right">
-              {editMode ? (
-                <button
-                  type="button"
-                  className="glass-button glass-button-text is-active"
-                  onClick={toggleEditMode}
-                  aria-label="完成整理"
-                  title="完成整理 (Esc)"
-                >
-                  <Check size={16} aria-hidden="true" />
-                  <span>完成</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="glass-button"
-                  onClick={toggleEditMode}
-                  disabled={query.trim().length > 0 || activeFolder !== null}
-                  aria-label="整理布局"
-                  title="整理布局：拖动排序、隐藏应用"
-                >
-                  <Pencil size={17} aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                className="glass-button"
-                onClick={() => {
-                  void scanApps({ force: true, announce: true });
-                }}
-                disabled={scanning}
-                aria-label="重新扫描应用"
-                title="重新扫描应用"
-              >
-                <RefreshCw size={18} className={scanning ? 'is-spinning' : ''} aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 className="glass-button"
@@ -1467,7 +1407,6 @@ export default function App() {
                       <LauncherGrid
                         {...gridProps}
                         entries={entries}
-                        editing={editMode && index === safePage}
                         draggableApps={index === safePage}
                         animateIn
                       />
@@ -1483,7 +1422,6 @@ export default function App() {
                   <LauncherGrid
                     {...gridProps}
                     entries={searchEntries}
-                    editing={false}
                     draggableApps={false}
                     animateIn={false}
                   />
@@ -1524,7 +1462,6 @@ export default function App() {
                     <LauncherGrid
                       {...gridProps}
                       entries={folderEntries}
-                      editing={false}
                       draggableApps={false}
                       animateIn
                     />
@@ -1581,9 +1518,7 @@ export default function App() {
             ) : null}
             {mode === 'pages' && totalPages <= 1 ? (
               <p className="footer-hint">
-                {editMode
-                  ? '拖动图标调整顺序 · 点 × 隐藏应用 · Esc 完成'
-                  : '共 ' + view.items.length + ' 项 · 拖动图标排序/建文件夹 · 右键可管理'}
+                {'共 ' + view.items.length + ' 项 · 拖动图标排序/建文件夹 · 右键可管理'}
               </p>
             ) : null}
             {mode === 'search' ? (
@@ -1595,9 +1530,6 @@ export default function App() {
             ) : null}
             {mode === 'folder' ? (
               <p className="footer-hint">Esc 返回 · ↑ ↓ ← → 移动 · 右键可管理</p>
-            ) : null}
-            {mode === 'pages' && totalPages > 1 && editMode ? (
-              <p className="footer-hint footer-hint-overlay">拖动排序 · 点 × 隐藏 · Esc 完成</p>
             ) : null}
             {scanning && ready ? (
               <span className="scan-pill" role="status">
@@ -1659,7 +1591,7 @@ export default function App() {
               platform={platform}
               onClose={() => setContextMenu(null)}
               onOpen={() => {
-                activateEntry(contextMenu.entry, true);
+                activateEntry(contextMenu.entry);
               }}
               onReveal={() => {
                 const app = contextMenu.entry.app;
@@ -1680,7 +1612,6 @@ export default function App() {
                   setDeleteTarget(app);
                 }
               }}
-              onArrange={startArrange}
             />
           ) : null}
 

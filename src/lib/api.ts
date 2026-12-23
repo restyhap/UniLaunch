@@ -96,9 +96,10 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.2.8',
+    version: '0.2.9',
     platform: 'web',
     arch: 'web',
+    sidebarActive: false,
     configDir: '浏览器 localStorage（演示）',
     cacheDir: '—',
     hotkey: 'Alt+Space',

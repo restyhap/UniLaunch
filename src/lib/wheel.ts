@@ -3,10 +3,12 @@ export interface WheelGestureState {
   lastEventAt: number;
   consumed: boolean;
   direction: -1 | 0 | 1;
+  /** 上一次惯性事件的水平幅度绝对值，用于识别衰减后重新加速的新手势。 */
+  lastAbs: number;
 }
 
 export function createWheelState(): WheelGestureState {
-  return { accum: 0, lastEventAt: 0, consumed: false, direction: 0 };
+  return { accum: 0, lastEventAt: 0, consumed: false, direction: 0, lastAbs: 0 };
 }
 
 /**
@@ -27,19 +29,27 @@ export function wheelGestureDirection(
     return 0;
   }
   const sign: -1 | 1 = horizontal > 0 ? 1 : -1;
+  const abs = Math.abs(horizontal);
   const newGesture = now - state.lastEventAt > quietMs;
   const reversed =
     (state.consumed && state.direction !== 0 && sign !== state.direction) ||
     (!state.consumed && state.accum !== 0 && Math.sign(state.accum) !== sign);
-  if (newGesture || reversed) {
+  // 触控板惯性事件幅度会逐渐衰减；若手指再次滑动（新 swipe），滚动事件会在衰减后重新变大。
+  // 不要求长静默间隔也能识别下一次翻页，同时仍忽略恒定/衰减的惯性尾巴。
+  const reaccelerated =
+    state.consumed && abs >= 12 && state.lastAbs > 0 && abs > state.lastAbs * 1.8;
+  if (newGesture || reversed || reaccelerated) {
     state.accum = 0;
     state.consumed = false;
     state.direction = 0;
+    state.lastAbs = 0;
   }
   state.lastEventAt = now;
   if (state.consumed) {
+    state.lastAbs = abs;
     return 0;
   }
+  state.lastAbs = abs;
   state.accum += horizontal;
   if (Math.abs(state.accum) >= threshold) {
     const direction: -1 | 1 = state.accum > 0 ? 1 : -1;

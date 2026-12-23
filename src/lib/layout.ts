@@ -25,6 +25,8 @@ export interface LayoutOptions {
   columns: number | 'auto';
   rows: number | 'auto';
   showLabels: boolean;
+  /** macOS 使用 Sidebar 等底栏替代工具时，为底部浮层预留的像素高度。 */
+  safeBottom?: number;
 }
 
 export interface LayoutMetrics {
@@ -72,8 +74,9 @@ export function computeLayout(
   const baseIcon = ICON_PX[options.iconSize];
   const sidePad = safeWidth < 720 ? 24 : safeWidth < 1000 ? 40 : safeWidth < 1500 ? 56 : 80;
   const labelH = options.showLabels ? LABEL_HEIGHT : 0;
+  const safeBottom = Math.max(0, Math.min(200, Math.round(options.safeBottom ?? 0)));
   const usableW = Math.max(0, safeWidth - sidePad * 2);
-  const usableH = Math.max(120, safeHeight - TOP_INSET - BOTTOM_INSET);
+  const usableH = Math.max(120, safeHeight - TOP_INSET - BOTTOM_INSET - safeBottom);
 
   const baseColGap = columnGapFor(baseIcon);
   const baseRowGap = rowGapFor(baseIcon);
