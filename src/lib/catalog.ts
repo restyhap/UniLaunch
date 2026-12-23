@@ -16,12 +16,14 @@ export interface FolderItem {
   name: string;
   category: Category;
   apps: AppEntry[];
+  /** 用户拖拽创建的虚拟文件夹（区别于旧版自动分类文件夹）。 */
+  custom?: boolean;
 }
 
 export type ShelfItem = AppItem | FolderItem;
 
 export interface CatalogView {
-  /** 顶层条目：直接应用在前，文件夹在后。 */
+  /** 顶层条目：默认平铺下自定义文件夹出现在其锚点应用的位置；旧版自动分组文件夹在末尾。 */
   items: ShelfItem[];
   folders: FolderItem[];
   appCount: number;
@@ -112,82 +114,165 @@ function sortDirect(apps: AppEntry[], settings: Settings): AppEntry[] {
   }
 }
 
+/** 依据应用类别与实际特性给出默认文件夹名（同类别用类别名，混合类别用主导类别 + 合集）。 */
+export function suggestFolderName(apps: readonly AppEntry[]): string {
+  if (apps.length === 0) {
+    return '新建文件夹';
+  }
+  const categories = new Set(apps.map((app) => app.category));
+  if (categories.size === 1) {
+    return CATEGORY_LABEL[apps[0].category];
+  }
+  return `${CATEGORY_LABEL[dominantCategory(apps)]}合集`;
+}
+
+function dominantCategory(apps: readonly AppEntry[]): Category {
+  const counts = new Map<Category, number>();
+  for (const app of apps) {
+    counts.set(app.category, (counts.get(app.category) ?? 0) + 1);
+  }
+  let best: Category = 'other';
+  let bestCount = -1;
+  for (const category of CATEGORY_ORDER) {
+    const count = counts.get(category) ?? 0;
+    if (count > bestCount) {
+      best = category;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function buildCustomFolders(
+  visible: readonly AppEntry[],
+  settings: Settings,
+): { folders: FolderItem[]; claimed: Set<string> } {
+  const byId = new Map(visible.map((app) => [app.id, app]));
+  const claimed = new Set<string>();
+  const folders: FolderItem[] = [];
+  for (const spec of settings.customFolders) {
+    const folderApps: AppEntry[] = [];
+    for (const appId of spec.appIds) {
+      const app = byId.get(appId);
+      if (app && !claimed.has(appId)) {
+        folderApps.push(app);
+        claimed.add(appId);
+      }
+    }
+    if (folderApps.length === 0) {
+      continue;
+    }
+    folders.push({
+      kind: 'folder',
+      id: spec.id,
+      name: spec.name,
+      category: dominantCategory(folderApps),
+      apps: folderApps,
+      custom: true,
+    });
+  }
+  return { folders, claimed };
+}
+
+function finishView(
+  items: ShelfItem[],
+  folders: FolderItem[],
+  appCount: number,
+): CatalogView {
+  const folderLabelByApp: Record<string, string> = {};
+  for (const folder of folders) {
+    for (const app of folder.apps) {
+      folderLabelByApp[app.id] = folder.name;
+    }
+  }
+  return { items, folders, appCount, folderLabelByApp };
+}
+
 /**
  * 依据设置把可见应用组织成「直接应用 + 文件夹」。
- * - classic：仅把系统 Utilities 折叠为文件夹；
- * - category：同类 ≥2 个折叠，单个保持平铺；
- * - flat：全部平铺。
+ * - 用户自定义文件夹始终优先，成员从直接应用中取出（只在本程序内虚拟分组）；
+ * - flat（默认）：所有剩余应用平铺，自定义文件夹出现在其首个成员在排序中的位置；
+ * - classic / category：保留旧版自动折叠逻辑（仅对未进自定义文件夹的应用生效）。
  */
 export function buildCatalogView(apps: readonly AppEntry[], settings: Settings): CatalogView {
   const hidden = new Set(settings.hidden);
   const visible = apps.filter((app) => !hidden.has(app.id));
   const names = compareNames(settings);
-  const folderSpecs: { category: Category; apps: AppEntry[] }[] = [];
+  const { folders: customFolders, claimed } = buildCustomFolders(visible, settings);
 
-  if (settings.grouping === 'category') {
-    const byCategory = new Map<Category, AppEntry[]>();
-    for (const app of visible) {
-      const bucket = byCategory.get(app.category) ?? [];
-      bucket.push(app);
-      byCategory.set(app.category, bucket);
-    }
-    const flat: AppEntry[] = [];
-    for (const category of CATEGORY_ORDER) {
-      const bucket = byCategory.get(category) ?? [];
-      if (bucket.length >= 2) {
-        folderSpecs.push({ category, apps: [...bucket].sort(names) });
-      } else {
-        flat.push(...bucket);
+  if (settings.grouping === 'category' || settings.grouping === 'classic') {
+    const remaining = visible.filter((app) => !claimed.has(app.id));
+    const folderSpecs: { category: Category; apps: AppEntry[] }[] = [];
+    let directApps: AppEntry[];
+    if (settings.grouping === 'category') {
+      const byCategory = new Map<Category, AppEntry[]>();
+      for (const app of remaining) {
+        const bucket = byCategory.get(app.category) ?? [];
+        bucket.push(app);
+        byCategory.set(app.category, bucket);
       }
-    }
-    const direct = sortDirect(flat, settings).map((app) => toAppItem(app, settings));
-    return assembleView(direct, folderSpecs, visible.length);
-  }
-
-  let directApps: AppEntry[];
-  if (settings.grouping === 'classic') {
-    const utilities: AppEntry[] = [];
-    const rest: AppEntry[] = [];
-    for (const app of visible) {
-      if (app.isSystem && app.category === 'utilities') {
-        utilities.push(app);
-      } else {
-        rest.push(app);
+      const flat: AppEntry[] = [];
+      for (const category of CATEGORY_ORDER) {
+        const bucket = byCategory.get(category) ?? [];
+        if (bucket.length >= 2) {
+          folderSpecs.push({ category, apps: [...bucket].sort(names) });
+        } else {
+          flat.push(...bucket);
+        }
       }
+      directApps = sortDirect(flat, settings);
+    } else {
+      const utilities: AppEntry[] = [];
+      const rest: AppEntry[] = [];
+      for (const app of remaining) {
+        if (app.isSystem && app.category === 'utilities') {
+          utilities.push(app);
+        } else {
+          rest.push(app);
+        }
+      }
+      if (utilities.length > 0) {
+        folderSpecs.push({ category: 'utilities', apps: [...utilities].sort(names) });
+      }
+      directApps = sortDirect(rest, settings);
     }
-    if (utilities.length > 0) {
-      folderSpecs.push({ category: 'utilities', apps: [...utilities].sort(names) });
-    }
-    directApps = rest;
-  } else {
-    directApps = [...visible];
-  }
-  const direct = sortDirect(directApps, settings).map((app) => toAppItem(app, settings));
-  return assembleView(direct, folderSpecs, visible.length);
-}
-
-function assembleView(
-  direct: AppItem[],
-  folderSpecs: { category: Category; apps: AppEntry[] }[],
-  appCount: number,
-): CatalogView {
-  const folders: FolderItem[] = [];
-  const folderLabelByApp: Record<string, string> = {};
-  for (const spec of folderSpecs) {
-    const name = CATEGORY_LABEL[spec.category];
-    const folder: FolderItem = {
+    const direct: AppItem[] = directApps.map((app) => toAppItem(app, settings));
+    const autoFolders: FolderItem[] = folderSpecs.map((spec) => ({
       kind: 'folder',
       id: `folder:${spec.category}`,
-      name,
+      name: CATEGORY_LABEL[spec.category],
       category: spec.category,
       apps: spec.apps,
-    };
-    folders.push(folder);
-    for (const app of spec.apps) {
-      folderLabelByApp[app.id] = name;
+    }));
+    return finishView([...direct, ...autoFolders, ...customFolders], [...autoFolders, ...customFolders], visible.length);
+  }
+
+  const ordered = sortDirect(visible, settings);
+  const customByApp = new Map<string, FolderItem>();
+  for (const folder of customFolders) {
+    for (const app of folder.apps) {
+      customByApp.set(app.id, folder);
     }
   }
-  return { items: [...direct, ...folders], folders, appCount, folderLabelByApp };
+  const emitted = new Set<string>();
+  const items: ShelfItem[] = [];
+  for (const app of ordered) {
+    const folder = customByApp.get(app.id);
+    if (!folder) {
+      items.push(toAppItem(app, settings));
+      continue;
+    }
+    if (!emitted.has(folder.id)) {
+      emitted.add(folder.id);
+      items.push(folder);
+    }
+  }
+  for (const folder of customFolders) {
+    if (!emitted.has(folder.id)) {
+      items.push(folder);
+    }
+  }
+  return finishView(items, customFolders, visible.length);
 }
 
 function usageCount(settings: Settings, appId: string): number {

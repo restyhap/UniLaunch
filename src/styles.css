@@ -622,78 +622,29 @@ select:focus-visible {
   overflow: hidden;
 }
 
-.pages-layer {
+/* 整页横向轨道：翻页时整个 pages-track 位移，页内所有应用随页面一起滑动。 */
+.pages-track {
+  display: flex;
   width: 100%;
+  height: 100%;
+  will-change: transform;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pages-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding: 0 var(--side-pad, 56px);
-  will-change: transform, opacity;
+  box-sizing: border-box;
 }
 
-.pages-layer.is-active {
-  flex: 1;
-  animation: page-enter-next var(--motion-page-enter) var(--ease-out) both;
-}
-
-.pages-layer.is-active.dir-prev {
-  animation-name: page-enter-prev;
-}
-
-.pages-layer.is-leaving {
-  position: absolute;
-  inset: 0;
+.pages-slide:not(.is-active) {
   pointer-events: none;
-  animation: page-leave-next var(--motion-page-leave) var(--ease-out) both;
-}
-
-.pages-layer.is-leaving.dir-prev {
-  animation-name: page-leave-prev;
-}
-
-@keyframes page-enter-next {
-  from {
-    opacity: 0;
-    transform: translate3d(40px, 0, 0) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes page-enter-prev {
-  from {
-    opacity: 0;
-    transform: translate3d(-40px, 0, 0) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes page-leave-next {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(-32px, 0, 0) scale(0.985);
-  }
-}
-
-@keyframes page-leave-prev {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(32px, 0, 0) scale(0.985);
-  }
 }
 
 .search-view {
@@ -843,6 +794,7 @@ select:focus-visible {
 }
 
 .tile {
+  position: relative;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -1062,14 +1014,86 @@ select:focus-visible {
   transform: scale(0.92);
 }
 
-.tile-slot.is-drop-target .tile-icon-wrap {
-  outline: 2px dashed rgba(255, 255, 255, 0.92);
+/* 拖到应用中央：动态显示「新建文件夹」吸附效果。 */
+.tile-slot.is-drop-combine .tile-icon-wrap {
+  transform: translateY(-3px) scale(1.075);
+  outline: 2px dashed rgba(255, 255, 255, 0.95);
   outline-offset: 6px;
-  box-shadow: 0 0 0 9px rgba(255, 255, 255, 0.14);
+  box-shadow: 0 0 0 10px rgba(122, 166, 255, 0.24), 0 16px 32px rgba(2, 6, 20, 0.32);
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 
-.tile-slot.is-drop-target .tile-label {
-  background: rgba(255, 255, 255, 0.2);
+.tile-slot.is-drop-combine .tile-label {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.drop-combine-hint {
+  position: absolute;
+  z-index: 6;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #ffffff;
+  background: rgba(9, 15, 36, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 6px 16px rgba(2, 6, 20, 0.36);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: drop-hint-in 160ms var(--ease-out) both;
+}
+
+@keyframes drop-hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* 拖到应用左/右 30% 区域：显示插入位置竖线，松手后切换顺序。 */
+.tile-slot.is-drop-before::before,
+.tile-slot.is-drop-after::after {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  top: max(0px, calc(50% - var(--icon-size) / 2 - 4px));
+  height: calc(var(--icon-size) + 24px);
+  width: 3px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(122, 166, 255, 0.34), 0 0 14px rgba(122, 166, 255, 0.9);
+  pointer-events: none;
+  animation: drop-indicator-in 150ms var(--ease-out) both;
+}
+
+.tile-slot.is-drop-before::before {
+  left: calc(var(--col-gap) / -2 - 1.5px);
+}
+
+.tile-slot.is-drop-after::after {
+  right: calc(var(--col-gap) / -2 - 1.5px);
+}
+
+@keyframes drop-indicator-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
 }
 
 .tile-hide {

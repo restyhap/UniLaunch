@@ -28,9 +28,21 @@ export const ICON_SIZE_OPTIONS: readonly { value: IconSize; label: string }[] = 
 ];
 
 export const GROUPING_OPTIONS: readonly { value: GroupingMode; label: string; hint: string }[] = [
-  { value: 'classic', label: '经典', hint: '只把系统「实用工具」折叠为文件夹，其余应用平铺。' },
-  { value: 'category', label: '按类别分组', hint: '同一类别达到 2 个应用时折叠为文件夹。' },
-  { value: 'flat', label: '全部平铺', hint: '所有应用平铺显示，不生成任何文件夹。' },
+  {
+    value: 'classic',
+    label: '经典自动分组',
+    hint: '旧版方式：只把系统「实用工具」自动折叠为文件夹；不影响手动创建的自定义文件夹。',
+  },
+  {
+    value: 'category',
+    label: '按类别自动分组',
+    hint: '旧版方式：同一类别达到 2 个应用时自动折叠；不影响手动创建的自定义文件夹。',
+  },
+  {
+    value: 'flat',
+    label: '全部平铺（默认）',
+    hint: '所有应用平铺显示；拖动应用图标到另一个应用上即可创建自定义文件夹（仅保存在 UniLaunch，不修改系统布局）。',
+  },
 ];
 
 export const SORT_OPTIONS: readonly { value: SortMode; label: string }[] = [
@@ -74,7 +86,7 @@ export const ICON_SIZES: readonly IconSize[] = ['sm', 'md', 'lg'];
 export const GROUPING_MODES: readonly GroupingMode[] = ['classic', 'category', 'flat'];
 export const SORT_MODES: readonly SortMode[] = ['default', 'name', 'recent', 'custom'];
 
-export const SETTINGS_STORAGE_VERSION = 1 as const;
+export const SETTINGS_STORAGE_VERSION = 2 as const;
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -84,12 +96,14 @@ export const DEFAULT_SETTINGS: Settings = {
   showLabels: true,
   columns: 'auto',
   rows: 'auto',
-  grouping: 'classic',
+  // 0.2.6 起初始默认全部平铺；文件夹由用户拖动应用自行创建。
+  grouping: 'flat',
   sortBy: 'default',
   globalHotkey: 'Alt+Space',
   hideOnLaunch: true,
   gestureEnabled: true,
   customOrder: [],
+  customFolders: [],
   hidden: [],
   renamed: {},
   usage: {},

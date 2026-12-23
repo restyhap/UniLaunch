@@ -106,10 +106,17 @@ async function waitForSettings(page, predicate, message) {
   );
 }
 
-async function dragTile(page, sourceId, targetId) {
+async function dragTile(page, sourceId, targetId, placement = 'center') {
   const source = page.locator(`[data-tile-id="${sourceId}"]`);
   const target = page.locator(`[data-tile-id="${targetId}"]`);
-  await source.dragTo(target);
+  const box = await target.boundingBox();
+  if (!box) {
+    throw new Error(`找不到拖动目标 ${targetId}`);
+  }
+  const ratio = placement === 'left' ? 0.12 : placement === 'right' ? 0.88 : 0.5;
+  await source.dragTo(target, {
+    targetPosition: { x: box.width * ratio, y: box.height * 0.4 },
+  });
 }
 
 async function main() {
@@ -160,18 +167,18 @@ async function main() {
     // 1. 首屏：8 列 × 6 行，每页 48，共 2 页
     // ------------------------------------------------------------------
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-    const grid = page.locator('.launcher-grid');
+    const grid = page.locator('.pages-slide.is-active .launcher-grid');
     await grid.waitFor({ state: 'visible', timeout: 10000 });
-    ok((await page.locator('.launcher-grid .tile').count()) === 48, '首页应显示 8×6=48 个位置');
+    ok((await page.locator('.pages-slide.is-active .tile').count()) === 48, '首页应显示 8×6=48 个位置');
     ok((await page.locator('.page-dot').count()) === 2, '57 个示例应用在 8×6 下应分 2 页');
     const cols = await grid.evaluate((node) => getComputedStyle(node).getPropertyValue('--cols').trim());
     ok(cols === '8', `网格 --cols 应为 8（实际 ${cols}）`);
     ok(
-      (await page.locator('.launcher-grid .tile-label').first().textContent()) === 'App Store',
-      '默认排序下首个系统应用应为 App Store',
+      (await page.locator('.pages-slide.is-active .tile-label').first().textContent()) === 'Activity Monitor',
+      '全部平铺默认排序下首个应用应为 Activity Monitor',
     );
     const alignment = await page.evaluate(() => {
-      const layer = document.querySelector('.pages-layer.is-active');
+      const layer = document.querySelector('.pages-slide.is-active');
       const gridNode = layer?.querySelector('.launcher-grid');
       return {
         layer: layer ? getComputedStyle(layer).alignItems : '',
@@ -213,19 +220,76 @@ async function main() {
 
     // Esc 清空搜索，回到分页视图
     await page.keyboard.press('Escape');
-    await page.locator('.pages-layer.is-active .launcher-grid').waitFor();
+    await page.locator('.pages-slide.is-active .launcher-grid').waitFor();
     ok((await page.locator('.search-view').count()) === 0, 'Esc 应清空搜索并返回分页视图');
 
     // ------------------------------------------------------------------
-    // 3. 文件夹、自动聚焦、Esc 返回并还原焦点
+    // 3. 自定义文件夹：默认平铺 → 拖到应用中央动态提示 → 默认名/命名 → 添加到文件夹 → 打开/返回
     // ------------------------------------------------------------------
-    await page.locator('button[aria-label="第 2 页"]').click();
-    const folderTile = page.locator('[data-tile-id="folder:utilities"]');
-    await folderTile.waitFor();
-    ok((await page.locator('.pages-layer.is-active .tile').count()) === 3, '第 2 页应显示 Xcode、Zoom 与实用工具文件夹');
-    await folderTile.click();
+    ok(
+      (await page.locator('[data-tile-id^="folder:"]').count()) === 0 &&
+        (await page.locator('.pages-slide.is-active .tile[data-kind="app"]').count()) === 48,
+      '初始默认应全部平铺，不自动生成系统文件夹',
+    );
+    const notionBox = await page.locator('[data-tile-id="demo-notion"]').boundingBox();
+    const obsidianBox = await page.locator('[data-tile-id="demo-obsidian"]').boundingBox();
+    if (!notionBox || !obsidianBox) {
+      throw new Error('找不到 Notion / Obsidian 图块');
+    }
+    await page.mouse.move(notionBox.x + notionBox.width / 2, notionBox.y + notionBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(notionBox.x + notionBox.width / 2 + 12, notionBox.y + notionBox.height / 2, {
+      steps: 3,
+    });
+    await page.mouse.move(obsidianBox.x + obsidianBox.width / 2, obsidianBox.y + obsidianBox.height * 0.4, {
+      steps: 8,
+    });
+    const combineHint = page.locator('.tile-slot.is-drop-combine .drop-combine-hint');
+    await combineHint.waitFor();
+    ok(
+      (await combineHint.textContent())?.includes('新建文件夹') ?? false,
+      '拖到另一个应用图标中央时应动态显示「新建文件夹」效果',
+    );
+    await page.mouse.up();
+    await page.locator('.modal-card').waitFor();
+    const folderNameInput = page.locator('.text-input[aria-label="文件夹名称"]');
+    ok(
+      (await folderNameInput.inputValue()) === '效率办公',
+      '新建文件夹弹窗应按应用类别预填默认名称「效率办公」',
+    );
+    ok(
+      (await page.locator('.modal-desc').textContent())?.includes('不会移动应用或修改系统布局') ?? false,
+      '弹窗应明确分组只在本程序内生效',
+    );
+    await folderNameInput.fill('效率办公');
+    await page.getByRole('button', { name: '创建文件夹' }).click();
+    await page.locator('.modal-card').waitFor({ state: 'detached' });
+    await page.locator('.toast').filter({ hasText: '已创建文件夹「效率办公」' }).waitFor();
+    const customFolderTile = page.locator('.pages-slide.is-active .tile[data-kind="folder"]').filter({
+      hasText: '效率办公',
+    });
+    await customFolderTile.waitFor();
+    ok(
+      (await page.locator('[data-tile-id="demo-notion"]').count()) === 0 &&
+        (await page.locator('[data-tile-id="demo-obsidian"]').count()) === 0,
+      '创建文件夹后两个应用应从顶层平铺中收起',
+    );
+
+    // 拖第三个应用到已有自定义文件夹
+    const customFolderId = await customFolderTile.getAttribute('data-tile-id');
+    if (!customFolderId) {
+      throw new Error('自定义文件夹缺少 data-tile-id');
+    }
+    await dragTile(page, 'demo-linear', customFolderId, 'center');
+    await page.locator('.toast').filter({ hasText: '添加到文件夹「效率办公」' }).waitFor();
+    ok(true, '拖到已有文件夹上应把应用加入该文件夹');
+
+    await customFolderTile.click();
     await page.locator('.folder-view').waitFor();
-    ok((await page.locator('.folder-view .tile').count()) === 7, '实用工具文件夹应包含 7 个系统工具');
+    ok(
+      (await page.locator('.folder-view .tile').count()) === 3,
+      '自定义文件夹应包含 Notion、Obsidian、Linear 三个应用',
+    );
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '0');
     checks += 1;
     await page.keyboard.press('ArrowRight');
@@ -234,58 +298,68 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.locator('.folder-view').waitFor({ state: 'detached' });
     await page.waitForFunction(
-      () => document.activeElement?.getAttribute('data-tile-id') === 'folder:utilities',
+      () =>
+        document.activeElement?.getAttribute('data-kind') === 'folder' &&
+        (document.activeElement.textContent ?? '').includes('效率办公'),
     );
-    ok(true, '关闭文件夹后焦点应回到文件夹图标');
+    ok(true, '关闭文件夹后焦点应回到自定义文件夹图标');
 
     // ------------------------------------------------------------------
     // 4. 键盘：⌘K → 方向键 → Enter 启动；PageUp/PageDown 翻页
     // ------------------------------------------------------------------
     await page.locator('button[aria-label="第 1 页"]').click();
-    await page.locator('.pages-layer.is-active .tile').first().waitFor();
+    await page.locator('.pages-slide.is-active .tile').first().waitFor();
     await page.locator('body').click({ position: { x: 20, y: 400 } });
     await page.keyboard.press('Meta+k');
     await page.waitForFunction(() => document.activeElement?.classList.contains('search-input'));
     checks += 1;
     await page.keyboard.press('ArrowDown');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
     ok(true, '搜索框按 ↓ 应聚焦第一个应用');
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-calendar');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
     ok(true, '→ 应移动到下一个应用');
     await page.keyboard.press('ArrowLeft');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
     checks += 1;
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
     await page.keyboard.press('Enter');
     await page.locator('.toast').filter({ hasText: '已启动「App Store」' }).waitFor();
     checks += 1;
     await page.keyboard.press('PageDown');
     await page.waitForFunction(
       () =>
-        document.querySelectorAll('.pages-layer').length === 2 &&
-        document.querySelector('.pages-layer.is-leaving') !== null &&
-        document.querySelector('.pages-layer.is-active.dir-next') !== null,
+        document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '1' &&
+        document.querySelectorAll('.pages-slide').length === 2,
     );
-    ok(true, '翻页时旧页与新页同时在场：整页所有应用同步滑出、新页所有应用同步滑入');
     ok(
       await page.evaluate(() => {
-        const active = document.querySelector('.pages-layer.is-active');
-        const slots = Array.from(document.querySelectorAll('.pages-layer.is-active .tile-slot'));
+        const track = document.querySelector('.pages-track');
+        const slots = Array.from(document.querySelectorAll('.pages-slide .tile-slot'));
+        if (!track) {
+          return false;
+        }
+        const style = getComputedStyle(track);
         return (
-          active !== null &&
-          getComputedStyle(active).animationName.includes('page-enter-next') &&
+          track instanceof HTMLElement &&
+          track.style.transform.includes('-100%') &&
+          style.transitionDuration.includes('0.32s') &&
           slots.length > 0 &&
-          slots.every((slot) => getComputedStyle(slot).animationName === 'none')
+          slots.every((slot) => getComputedStyle(slot).animationName === 'none') &&
+          document.querySelectorAll('.pages-layer').length === 0
         );
       }),
-      '同步动画作用于整个页面，应用之间没有逐项延迟或缺失',
+      '左右翻页应由整条 pages-track 以 0.32s 横向滑动，不再给应用单独播进入动画',
     );
     await page.waitForFunction(
-      () => document.activeElement?.getAttribute('data-tile-id') === 'demo-xcode',
+      () =>
+        document.activeElement?.closest('.pages-slide')?.getAttribute('data-page') === '1' &&
+        document.activeElement?.getAttribute('data-grid-index') === '0',
     );
     ok(true, 'PageDown 应翻到第 2 页并聚焦首个应用');
     await page.keyboard.press('PageUp');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
     ok(true, 'PageUp 应翻回第 1 页并还原焦点');
 
     // ------------------------------------------------------------------
@@ -319,7 +393,7 @@ async function main() {
     await waitForSettings(page, (s) => s.renamed['demo-figma'] === '设计工具', '重命名写入持久化');
     ok(true, '重命名后图块标签与持久化状态同步');
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('.launcher-grid').waitFor({ state: 'visible' });
+    await page.locator('.pages-slide.is-active .launcher-grid').waitFor({ state: 'visible' });
     ok(
       (await page.locator('[data-tile-id="demo-figma"] .tile-label').textContent()) === '设计工具',
       '刷新后重命名应保留',
@@ -333,7 +407,7 @@ async function main() {
       '搜索应匹配重命名后的显示名称',
     );
     await page.keyboard.press('Escape');
-    await page.locator('.pages-layer.is-active .launcher-grid').waitFor();
+    await page.locator('.pages-slide.is-active .launcher-grid').waitFor();
 
     // ------------------------------------------------------------------
     // 6. 隐藏 → 撤销
@@ -342,15 +416,15 @@ async function main() {
     await page.getByRole('menuitem', { name: '隐藏此应用' }).click();
     await page.locator('[data-tile-id="demo-figma"]').waitFor({ state: 'detached' });
     ok(
-      (await page.locator('.pages-layer.is-active .tile').count()) === 48 &&
-        (await page.locator('.pages-layer.is-active .tile[data-tile-id="demo-figma"]').count()) === 0,
+      (await page.locator('.pages-slide.is-active .tile').count()) === 48 &&
+        (await page.locator('.pages-slide.is-active .tile[data-tile-id="demo-figma"]').count()) === 0,
       '隐藏 Figma 后它应从第 1 页消失，其余应用自动补齐',
     );
     const hideToast = page.locator('.toast').filter({ hasText: '已隐藏「设计工具」' });
     await hideToast.waitFor();
     await hideToast.locator('.toast-action').click();
     await page.locator('[data-tile-id="demo-figma"]').waitFor();
-    ok((await page.locator('.pages-layer.is-active .tile').count()) === 48, '撤销后应用应恢复显示');
+    ok((await page.locator('.pages-slide.is-active .tile').count()) === 48, '撤销后应用应恢复显示');
     await waitForSettings(page, (s) => s.hidden.length === 0, '撤销隐藏写入持久化');
 
     // ------------------------------------------------------------------
@@ -358,11 +432,15 @@ async function main() {
     // ------------------------------------------------------------------
     await page.getByRole('button', { name: '整理布局' }).click();
     await page.locator('.launcher-grid.is-editing').waitFor();
-    ok((await page.locator('.launcher-grid .tile-hide').count()) === 48, '整理模式每个应用应有隐藏按钮');
-    const beforeDrag = await page.locator('.pages-layer.is-active .tile').evaluateAll((nodes) =>
+    ok(
+      (await page.locator('.pages-slide.is-active .tile-hide').count()) ===
+        (await page.locator('.pages-slide.is-active .tile[data-kind="app"]').count()),
+      '整理模式每个应用应有隐藏按钮（文件夹不显示隐藏按钮）',
+    );
+    const beforeDrag = await page.locator('.pages-slide.is-active .tile').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-tile-id')),
     );
-    await dragTile(page, 'demo-figma', 'demo-firefox');
+    await dragTile(page, 'demo-figma', 'demo-firefox', 'right');
     await waitForSettings(page, (s) => s.sortBy === 'custom', '拖放后切换为自定义排序');
     await delay(250);
     const afterDrag = await page.evaluate((key) => {
@@ -376,7 +454,7 @@ async function main() {
       afterDrag.indexOf('demo-figma') > afterDrag.indexOf('demo-firefox'),
       `拖到 Firefox 后 Figma 应排在其后（实际顺序索引：${afterDrag.indexOf('demo-figma')} vs ${afterDrag.indexOf('demo-firefox')}）`,
     );
-    const figmaOrder = await page.locator('.pages-layer.is-active .tile').evaluateAll((nodes) =>
+    const figmaOrder = await page.locator('.pages-slide.is-active .tile').evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute('data-tile-id')),
     );
     ok(
@@ -407,10 +485,10 @@ async function main() {
 
     const labelsSwitch = page.locator('button[role="switch"][aria-label="显示应用名称"]');
     await labelsSwitch.click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile-label').length === 0);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile-label').length === 0);
     ok(true, '关闭显示名称后不应渲染 .tile-label');
     await labelsSwitch.click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile-label').length > 0);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile-label').length > 0);
     checks += 1;
 
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
@@ -421,28 +499,28 @@ async function main() {
     ok(true, '切换深色主题应立即生效');
 
     await drawer.getByRole('button', { name: '大', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 40);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 40);
     ok((await drawer.textContent()).includes('当前网格：8 列 × 5 行，每页 40 格'), '大图标下应变为 8×5 / 40 格');
     await drawer.getByRole('button', { name: '中', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
 
     // 每行应用数：自动（8）→ 减到 5 → 恢复自动 → 增到 10（超过默认 8 个，图标自动缩小）
     for (let i = 0; i < 3; i += 1) {
       await drawer.getByRole('button', { name: '减少每行应用数' }).click();
     }
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 30);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 30);
     ok(
       (await drawer.textContent()).includes('当前网格：5 列 × 6 行，每页 30 格'),
       '手动设为 5 列后应变为 5×6 / 30 格',
     );
     await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
 
     await drawer.getByRole('button', { name: '增加每行应用数' }).click();
     await drawer.getByRole('button', { name: '增加每行应用数' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 51);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 55);
     await waitForSettings(page, (s) => s.columns === 10, '每行应用数写入 10');
     const wideGridText = await drawer.textContent();
     ok(
@@ -451,13 +529,13 @@ async function main() {
       '每行 10 个应用应生效并自动缩小图标以适配',
     );
     await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
 
     // 每列应用数：增到 8 行（每页 64 格；示例应用顶层 51 项全部显示）
     await drawer.getByRole('button', { name: '增加每列应用数' }).click();
     await drawer.getByRole('button', { name: '增加每列应用数' }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 51);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 55);
     await waitForSettings(page, (s) => s.rows === 8, '每列应用数写入 8');
     const tallGridText = await drawer.textContent();
     ok(
@@ -466,7 +544,7 @@ async function main() {
       '手动设为 8 列（行）后应变为 8×8 / 64 格并自动缩小图标',
     );
     await drawer.getByRole('button', { name: '恢复自动', exact: true }).click();
-    await page.waitForFunction(() => document.querySelectorAll('.launcher-grid .tile').length === 48);
+    await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 48);
     checks += 1;
 
     // 抽屉内切换排序方式（select），验证原生 select 受控更新
@@ -492,7 +570,7 @@ async function main() {
       '设置写入持久化',
     );
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.locator('.launcher-grid').waitFor({ state: 'visible' });
+    await page.locator('.pages-slide.is-active .launcher-grid').waitFor({ state: 'visible' });
     ok(
       (await page.locator('.app').getAttribute('data-wp')) === 'dusk' &&
         (await page.locator('.app').getAttribute('data-theme')) === 'dark',
@@ -503,6 +581,10 @@ async function main() {
       '刷新后重命名与自定义排序状态应保持',
     );
     ok((await page.locator('.page-dot').count()) === 2, '刷新后仍有 2 页');
+    ok(
+      (await page.locator('.pages-slide.is-active .tile[data-kind="folder"]').filter({ hasText: '效率办公' }).count()) === 1,
+      '刷新后自定义文件夹及成员分组应保持',
+    );
 
     // ------------------------------------------------------------------
     // 10. 点击空白处隐藏界面；点击应用不触发空白隐藏

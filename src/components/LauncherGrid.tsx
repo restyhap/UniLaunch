@@ -1,5 +1,5 @@
 import type { CSSProperties, DragEvent, MouseEvent } from 'react';
-import { X } from 'lucide-react';
+import { FolderPlus, X } from 'lucide-react';
 import type { FolderItem } from '../lib/catalog';
 import type { LayoutMetrics } from '../lib/layout';
 import type { AppEntry } from '../lib/types';
@@ -17,6 +17,13 @@ export interface GridEntry {
   badge: string | null;
 }
 
+export type DropMode = 'before' | 'after' | 'combine';
+
+export interface DropTarget {
+  id: string;
+  mode: DropMode;
+}
+
 type CssVars = CSSProperties & Record<`--${string}`, string | number>;
 
 interface LauncherGridProps {
@@ -28,14 +35,30 @@ interface LauncherGridProps {
   animateIn: boolean;
   launchingId: string | null;
   draggingId: string | null;
-  dropTargetId: string | null;
+  dropTarget: DropTarget | null;
   onActivate: (entry: GridEntry) => void;
   onContextMenu: (entry: GridEntry, event: MouseEvent<HTMLDivElement>) => void;
   onHide: (entry: GridEntry) => void;
   onDragStart: (entry: GridEntry) => void;
-  onDragOver: (entry: GridEntry) => void;
-  onDrop: (entry: GridEntry) => void;
+  onDragOver: (entry: GridEntry, mode: DropMode) => void;
+  onDrop: (entry: GridEntry, mode: DropMode) => void;
   onDragEnd: () => void;
+}
+
+/** 图标左/右 30% 判定为插入到前/后，中间 40% 判定为拖到应用上合并为文件夹。 */
+function resolveDropMode(event: DragEvent<HTMLDivElement>, target: GridEntry): DropMode {
+  if (target.kind === 'folder') {
+    return 'combine';
+  }
+  const rect = event.currentTarget.getBoundingClientRect();
+  const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
+  if (ratio < 0.3) {
+    return 'before';
+  }
+  if (ratio > 0.7) {
+    return 'after';
+  }
+  return 'combine';
 }
 
 export function LauncherGrid({
@@ -47,7 +70,7 @@ export function LauncherGrid({
   animateIn,
   launchingId,
   draggingId,
-  dropTargetId,
+  dropTarget,
   onActivate,
   onContextMenu,
   onHide,
@@ -73,7 +96,9 @@ export function LauncherGrid({
     >
       {entries.map((entry, index) => {
         const canDrag = draggableApps && entry.kind === 'app';
-        const isDropTarget = dropTargetId === entry.id && draggingId !== entry.id;
+        const isDropTarget = dropTarget?.id === entry.id && draggingId !== null && draggingId !== entry.id;
+        const activeDropMode = isDropTarget ? dropTarget.mode : null;
+        const canAcceptDrop = draggingId !== null && draggingId !== entry.id;
         const isLaunching = launchingId !== null && entry.kind === 'app' && entry.app?.id === launchingId;
         const slotStyle: CssVars = { '--i': Math.min(index, 12) };
         const label = entry.kind === 'folder'
@@ -87,25 +112,29 @@ export function LauncherGrid({
                 event.dataTransfer.setData('text/plain', entry.id);
                 onDragStart(entry);
               },
+              onDragEnd: () => onDragEnd(),
+            }
+          : {};
+        const dropHandlers = canAcceptDrop
+          ? {
               onDragOver: (event: DragEvent<HTMLDivElement>) => {
-                if (draggingId && draggingId !== entry.id) {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
-                  onDragOver(entry);
-                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                onDragOver(entry, resolveDropMode(event, entry));
               },
               onDrop: (event: DragEvent<HTMLDivElement>) => {
                 event.preventDefault();
-                onDrop(entry);
+                onDrop(entry, resolveDropMode(event, entry));
               },
-              onDragEnd: () => onDragEnd(),
             }
           : {};
 
         return (
           <div
             key={entry.key}
-            className={`tile-slot ${isDropTarget ? 'is-drop-target' : ''} ${isLaunching ? 'is-launching' : ''}`}
+            className={`tile-slot ${activeDropMode ? `is-drop-${activeDropMode}` : ''} ${
+              isLaunching ? 'is-launching' : ''
+            }`}
             style={slotStyle}
           >
             <div
@@ -132,6 +161,7 @@ export function LauncherGrid({
                 }
               }}
               {...dragHandlers}
+              {...dropHandlers}
             >
               <span className="tile-icon-wrap">
                 {entry.kind === 'folder' && entry.folder ? (
@@ -147,6 +177,12 @@ export function LauncherGrid({
               )}
               {entry.badge ? <span className="tile-badge">{entry.badge}</span> : null}
             </div>
+            {activeDropMode === 'combine' ? (
+              <span className="drop-combine-hint" aria-hidden="true">
+                <FolderPlus size={13} />
+                {entry.kind === 'folder' ? '添加到文件夹' : '新建文件夹'}
+              </span>
+            ) : null}
             {editing && entry.kind === 'app' && entry.app ? (
               <button
                 type="button"

@@ -482,13 +482,13 @@ export function SettingsDrawer({
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">文件夹分组</span>
+                <span className="setting-name">自动分组 / 平铺</span>
                 <span className="setting-hint">{grouping?.hint ?? ''}</span>
               </div>
               <SelectShell>
                 <select
                   className="select"
-                  aria-label="文件夹分组"
+                  aria-label="自动分组 / 平铺"
                   value={settings.grouping}
                   onChange={(event) => {
                     const next = pickOption<GroupingMode>(event.target.value, GROUPING_OPTIONS);

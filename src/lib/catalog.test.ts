@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AppEntry, Category, Settings } from './types';
 import { DEFAULT_SETTINGS } from './defaults';
-import { displayName, normalizeSearchText, buildCatalogView, searchCatalog } from './catalog';
+import {
+  displayName,
+  normalizeSearchText,
+  buildCatalogView,
+  searchCatalog,
+  suggestFolderName,
+} from './catalog';
 
 function makeApp(
   id: string,
@@ -53,8 +59,10 @@ describe('displayName', () => {
 });
 
 describe('buildCatalogView · classic grouping', () => {
+  const classic = withSettings({ grouping: 'classic' });
+
   it('folds only system utilities into a trailing folder', () => {
-    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    const view = buildCatalogView(APPS, classic);
     const folders = view.items.filter((item) => item.kind === 'folder');
     const apps = view.items.filter((item) => item.kind === 'app');
 
@@ -75,7 +83,7 @@ describe('buildCatalogView · classic grouping', () => {
   });
 
   it('sorts system apps before user apps under the default sort', () => {
-    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    const view = buildCatalogView(APPS, classic);
     const ids = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
     const firstNonSystem = ids.findIndex((id) => id === 'figma' || id === 'notion' || id === 'vscode');
     const systemIds = new Set(['safari', 'mail']);
@@ -112,11 +120,51 @@ describe('buildCatalogView · category / flat grouping', () => {
   });
 });
 
+describe('buildCatalogView · default flat + custom folders', () => {
+  it('defaults to all apps flat with no auto folders', () => {
+    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
+    expect(DEFAULT_SETTINGS.grouping).toBe('flat');
+    expect(view.folders).toHaveLength(0);
+    expect(view.items.every((item) => item.kind === 'app')).toBe(true);
+    expect(view.items).toHaveLength(APPS.length);
+  });
+
+  it('renders a custom folder at its member anchor and removes member apps from top level', () => {
+    const settings = withSettings({
+      customFolders: [
+        { id: 'custom:media', name: '影音创作组', appIds: ['figma', 'spotify'] },
+      ],
+    });
+    const view = buildCatalogView(APPS, settings);
+    const folder = view.folders.find((item) => item.id === 'custom:media');
+    expect(folder).toMatchObject({ name: '影音创作组', custom: true, category: 'media' });
+    expect(folder?.apps.map((app) => app.id)).toEqual(['figma', 'spotify']);
+    const directIds = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
+    expect(directIds).not.toContain('figma');
+    expect(directIds).not.toContain('spotify');
+    expect(view.items.some((item) => item.kind === 'folder' && item.id === 'custom:media')).toBe(true);
+    expect(view.folderLabelByApp).toMatchObject({ figma: '影音创作组', spotify: '影音创作组' });
+    expect(view.appCount).toBe(APPS.length);
+  });
+
+  it('suggests a folder name from application characteristics', () => {
+    const vscode = APPS.find((app) => app.id === 'vscode');
+    const xcode = APPS.find((app) => app.id === 'xcode');
+    const figma = APPS.find((app) => app.id === 'figma');
+    ensure(vscode);
+    ensure(xcode);
+    ensure(figma);
+    expect(suggestFolderName([vscode, xcode])).toBe('开发工具');
+    expect(suggestFolderName([vscode, figma])).toBe('开发工具合集');
+    expect(suggestFolderName([])).toBe('新建文件夹');
+  });
+});
+
 describe('visibility and rename', () => {
   it('removes hidden apps from pages, folders and counts', () => {
     const view = buildCatalogView(
       APPS,
-      withSettings({ hidden: ['raycast', 'terminal', 'nope'] }),
+      withSettings({ grouping: 'classic', hidden: ['raycast', 'terminal', 'nope'] }),
     );
     const directIds = view.items.filter((item) => item.kind === 'app').map((item) => item.id);
     expect(directIds).not.toContain('raycast');
@@ -176,8 +224,9 @@ describe('sort modes', () => {
 
 describe('searchCatalog', () => {
   it('finds apps inside folders and attaches the folder badge', () => {
-    const view = buildCatalogView(APPS, DEFAULT_SETTINGS);
-    const hits = searchCatalog(view, DEFAULT_SETTINGS, 'term');
+    const settings = withSettings({ grouping: 'classic' });
+    const view = buildCatalogView(APPS, settings);
+    const hits = searchCatalog(view, settings, 'term');
     expect(hits.map((hit) => hit.item.id)).toEqual(['terminal']);
     expect(hits[0]?.folderLabel).toBe('实用工具');
   });

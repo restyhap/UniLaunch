@@ -7,7 +7,7 @@ import {
   THEMES,
   WALLPAPERS,
 } from './defaults';
-import type { PersistedState, Settings, ThemeMode, UsageStat } from './types';
+import type { CustomFolder, PersistedState, Settings, ThemeMode, UsageStat } from './types';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -45,6 +45,38 @@ function renamedMap(value: unknown): Record<string, string> {
     const name = raw.trim().slice(0, 80);
     if (key.length > 0 && key.length <= 200 && name.length > 0) {
       out[key] = name;
+    }
+  }
+  return out;
+}
+
+function customFoldersList(value: unknown): CustomFolder[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const seenFolderIds = new Set<string>();
+  const claimedApps = new Set<string>();
+  const out: CustomFolder[] = [];
+  for (const raw of value) {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') {
+      continue;
+    }
+    const id = raw.id.trim().slice(0, 80);
+    const name = raw.name.trim().slice(0, 40);
+    if (id.length === 0 || name.length === 0 || seenFolderIds.has(id)) {
+      continue;
+    }
+    const appIds = stringList(raw.appIds).filter((appId) => !claimedApps.has(appId));
+    if (appIds.length === 0) {
+      continue;
+    }
+    seenFolderIds.add(id);
+    for (const appId of appIds) {
+      claimedApps.add(appId);
+    }
+    out.push({ id, name, appIds });
+    if (out.length >= 100) {
+      break;
     }
   }
   return out;
@@ -103,6 +135,10 @@ export function mergeSettings(raw: unknown): Settings {
   const settings: Settings = {
     ...DEFAULT_SETTINGS,
     customOrder: [...DEFAULT_SETTINGS.customOrder],
+    customFolders: DEFAULT_SETTINGS.customFolders.map((folder) => ({
+      ...folder,
+      appIds: [...folder.appIds],
+    })),
     hidden: [...DEFAULT_SETTINGS.hidden],
     renamed: { ...DEFAULT_SETTINGS.renamed },
     usage: { ...DEFAULT_SETTINGS.usage },
@@ -112,11 +148,17 @@ export function mergeSettings(raw: unknown): Settings {
   }
   // 兼容裸 settings 或 { version, settings } 两种形态。
   const source = isRecord(raw.settings) ? raw.settings : raw;
+  const wrappedVersion =
+    isRecord(raw.settings) && typeof raw.version === 'number' ? raw.version : null;
 
   settings.theme = pickOne<ThemeMode>(source.theme, THEMES, settings.theme);
   settings.wallpaper = pickOne(source.wallpaper, WALLPAPERS, settings.wallpaper);
   settings.iconSize = pickOne(source.iconSize, ICON_SIZES, settings.iconSize);
-  settings.grouping = pickOne(source.grouping, GROUPING_MODES, settings.grouping);
+  // 旧版本（v1）默认会折叠「实用工具」；v2 迁移为默认全部平铺，用户之后仍可在设置里改回经典。
+  settings.grouping =
+    wrappedVersion !== null && wrappedVersion < 2 && source.grouping === 'classic'
+      ? 'flat'
+      : pickOne(source.grouping, GROUPING_MODES, settings.grouping);
   settings.sortBy = pickOne(source.sortBy, SORT_MODES, settings.sortBy);
 
   if (typeof source.backgroundBlur === 'number' && Number.isFinite(source.backgroundBlur)) {
@@ -140,6 +182,7 @@ export function mergeSettings(raw: unknown): Settings {
   settings.columns = columnsValue(source.columns);
   settings.rows = rowsValue(source.rows);
   settings.customOrder = stringList(source.customOrder);
+  settings.customFolders = customFoldersList(source.customFolders);
   settings.hidden = stringList(source.hidden);
   settings.renamed = renamedMap(source.renamed);
   settings.usage = usageMap(source.usage);

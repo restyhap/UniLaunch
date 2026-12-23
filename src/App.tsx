@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
 import { Check, ChevronLeft, Pencil, RefreshCw, Search, Settings as SettingsIcon, Sparkles } from 'lucide-react';
 import {
@@ -24,8 +24,8 @@ import {
   takeoverSystemGestures,
   trashApp,
 } from './lib/api';
-import { buildCatalogView, displayName, searchCatalog } from './lib/catalog';
-import type { ShelfItem } from './lib/catalog';
+import { buildCatalogView, displayName, searchCatalog, suggestFolderName } from './lib/catalog';
+import type { CatalogView, ShelfItem } from './lib/catalog';
 import { DEFAULT_SETTINGS } from './lib/defaults';
 import { formatHotkey, modifierKeyLabel } from './lib/format';
 import { computeLayout } from './lib/layout';
@@ -37,8 +37,9 @@ import { BootScreen } from './components/BootScreen';
 import { BrandMark } from './components/BrandMark';
 import { ContextMenu } from './components/ContextMenu';
 import { DeleteDialog } from './components/DeleteDialog';
+import { FolderNameDialog } from './components/FolderNameDialog';
 import { LauncherGrid } from './components/LauncherGrid';
-import type { GridEntry } from './components/LauncherGrid';
+import type { DropMode, DropTarget, GridEntry } from './components/LauncherGrid';
 import { RenameDialog } from './components/RenameDialog';
 import { SearchBar } from './components/SearchBar';
 import { SettingsDrawer } from './components/SettingsDrawer';
@@ -53,13 +54,27 @@ interface ContextMenuState {
   entry: GridEntry;
 }
 
-interface PageTransitionState {
-  from: number;
-  dir: 'next' | 'prev';
-  token: number;
+interface PendingFolderState {
+  sourceId: string;
+  targetId: string;
+  sourceName: string;
+  targetName: string;
+  defaultName: string;
 }
 
-const PAGE_TRANSITION_MS = 280;
+function flattenViewAppIds(view: CatalogView): string[] {
+  const ids: string[] = [];
+  for (const item of view.items) {
+    if (item.kind === 'app') {
+      ids.push(item.id);
+    } else {
+      for (const app of item.apps) {
+        ids.push(app.id);
+      }
+    }
+  }
+  return ids;
+}
 
 function cloneDefaultSettings(): Settings {
   return {
@@ -107,7 +122,8 @@ function shelfToGridEntry(item: ShelfItem): GridEntry {
 }
 
 function focusGridTile(index: number): void {
-  document.querySelector<HTMLElement>(`.launcher-grid [data-grid-index="${index}"]`)?.focus();
+  const selector = `.pages-slide.is-active [data-grid-index="${index}"], .search-view [data-grid-index="${index}"], .folder-view [data-grid-index="${index}"]`;
+  document.querySelector<HTMLElement>(selector)?.focus();
 }
 
 export default function App() {
@@ -124,7 +140,6 @@ export default function App() {
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
-  const [pageDir, setPageDir] = useState<'next' | 'prev'>('next');
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -132,9 +147,9 @@ export default function App() {
   const [renameTarget, setRenameTarget] = useState<AppEntry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AppEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [pageTransition, setPageTransition] = useState<PageTransitionState | null>(null);
+  const [pendingFolder, setPendingFolder] = useState<PendingFolderState | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({
     width: typeof window === 'undefined' ? 1440 : window.innerWidth,
@@ -161,8 +176,6 @@ export default function App() {
   const scanAppsRef = useRef<(options: { force: boolean; announce: boolean }) => Promise<void>>(
     async () => undefined,
   );
-  const previousPageRef = useRef(0);
-  const pageTransitionTokenRef = useRef(0);
   gestureEnabledRef.current = settings.gestureEnabled;
 
   const refreshGestureStatus = useCallback(async (): Promise<GestureStatus | null> => {
@@ -389,7 +402,12 @@ export default function App() {
   // 窗口重新获得焦点时回到干净的首页（隐藏后再唤起 / 从其他应用切回）。
   useEffect(() => {
     const handleFocus = (): void => {
-      if (renameTarget !== null || deleteTarget !== null || settingsOpen) {
+      if (
+        renameTarget !== null ||
+        deleteTarget !== null ||
+        pendingFolder !== null ||
+        settingsOpen
+      ) {
         return;
       }
       setQuery('');
@@ -400,7 +418,7 @@ export default function App() {
     };
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
-  }, [renameTarget, deleteTarget, settingsOpen]);
+  }, [renameTarget, deleteTarget, pendingFolder, settingsOpen]);
 
   useEffect(() => {
     if (apps !== null && !initialFocusRef.current) {
@@ -458,10 +476,14 @@ export default function App() {
             ? 'empty'
             : 'pages';
 
-  const pageEntries = useMemo<GridEntry[]>(
-    () => pageSlice.items.map(shelfToGridEntry),
-    [pageSlice.items],
+  const pageEntriesList = useMemo<GridEntry[][]>(
+    () =>
+      Array.from({ length: pageSlice.totalPages }, (_, index) =>
+        paginate(view.items, layout.pageSize, index).items.map(shelfToGridEntry),
+      ),
+    [view.items, layout.pageSize, pageSlice.totalPages],
   );
+  const pageEntries = pageEntriesList[safePage] ?? [];
   const folderEntries = useMemo<GridEntry[]>(
     () => (activeFolder ? activeFolder.apps.map((app) => appToGridEntry(app, settings, null)) : []),
     [activeFolder, settings],
@@ -481,42 +503,6 @@ export default function App() {
   );
   const gridEntries = mode === 'search' ? searchEntries : mode === 'folder' ? folderEntries : pageEntries;
 
-  // 翻页时保留上一页作为离场层，让整页所有应用同步滑出、新页所有应用同步滑入。
-  const outgoingEntries = useMemo<GridEntry[]>(() => {
-    if (!pageTransition || mode !== 'pages') {
-      return [];
-    }
-    return paginate(view.items, layout.pageSize, pageTransition.from).items.map(shelfToGridEntry);
-  }, [pageTransition, mode, view.items, layout.pageSize]);
-
-  useLayoutEffect(() => {
-    const previous = previousPageRef.current;
-    if (mode !== 'pages') {
-      previousPageRef.current = safePage;
-      setPageTransition((current) => (current === null ? current : null));
-      return;
-    }
-    if (previous === safePage) {
-      return;
-    }
-    previousPageRef.current = safePage;
-    const dir: 'next' | 'prev' = safePage > previous ? 'next' : 'prev';
-    setPageDir(dir);
-    if (
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      setPageTransition(null);
-      return;
-    }
-    const token = ++pageTransitionTokenRef.current;
-    setPageTransition({ from: previous, dir, token });
-    const timer = window.setTimeout(() => {
-      setPageTransition((current) => (current && current.token === token ? null : current));
-    }, PAGE_TRANSITION_MS);
-    return () => window.clearTimeout(timer);
-  }, [mode, safePage]);
-
   useEffect(() => {
     if (page !== safePage) {
       setPage(safePage);
@@ -533,7 +519,7 @@ export default function App() {
     if (mode !== 'pages' && editMode) {
       setEditMode(false);
       setDraggingId(null);
-      setDropTargetId(null);
+      setDropTarget(null);
     }
   }, [mode, editMode]);
 
@@ -559,7 +545,6 @@ export default function App() {
       if (clamped === safePage) {
         return;
       }
-      setPageDir(clamped > safePage ? 'next' : 'prev');
       setPage(clamped);
     },
     [safePage, totalPages],
@@ -570,7 +555,6 @@ export default function App() {
     const targetIndex = absoluteIndex % layout.pageSize;
     if (targetPage !== safePage) {
       pendingFocusRef.current = targetIndex;
-      setPageDir(targetPage > safePage ? 'next' : 'prev');
       setPage(targetPage);
     } else {
       focusGridTile(targetIndex);
@@ -600,7 +584,6 @@ export default function App() {
         const itemPage = Math.floor(index / layout.pageSize);
         if (itemPage !== safePage) {
           pendingFocusRef.current = 0;
-          setPageDir(itemPage > safePage ? 'next' : 'prev');
           setPage(itemPage);
         } else {
           pendingFocusRef.current = index % layout.pageSize;
@@ -621,7 +604,7 @@ export default function App() {
     if (editMode) {
       setEditMode(false);
       setDraggingId(null);
-      setDropTargetId(null);
+      setDropTarget(null);
       return;
     }
     if (query.trim().length > 0 || activeFolder !== null) {
@@ -734,6 +717,12 @@ export default function App() {
           ...previous,
           hidden: previous.hidden.filter((id) => id !== app.id),
           customOrder: previous.customOrder.filter((id) => id !== app.id),
+          customFolders: previous.customFolders
+            .map((folder) => ({
+              ...folder,
+              appIds: folder.appIds.filter((id) => id !== app.id),
+            }))
+            .filter((folder) => folder.appIds.length > 0),
           renamed,
           usage,
         };
@@ -763,6 +752,41 @@ export default function App() {
       return { ...previous, renamed };
     });
     setRenameTarget(null);
+  }
+
+  function saveNewFolder(name: string): void {
+    const pending = pendingFolder;
+    if (!pending) {
+      return;
+    }
+    const trimmed = name.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    const withoutSource = flattenViewAppIds(view).filter((id) => id !== pending.sourceId);
+    const targetIndex = withoutSource.indexOf(pending.targetId);
+    if (targetIndex >= 0) {
+      withoutSource.splice(targetIndex + 1, 0, pending.sourceId);
+    } else {
+      withoutSource.push(pending.sourceId);
+    }
+    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
+    const folderId = `custom:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    setSettings((previous) => ({
+      ...previous,
+      sortBy: 'custom',
+      customOrder: [...withoutSource, ...tail],
+      customFolders: [
+        ...previous.customFolders,
+        {
+          id: folderId,
+          name: trimmed,
+          appIds: [pending.targetId, pending.sourceId],
+        },
+      ],
+    }));
+    setPendingFolder(null);
+    pushToast({ tone: 'success', message: `已创建文件夹「${trimmed}」` });
   }
 
   async function revealApplication(app: AppEntry): Promise<void> {
@@ -928,40 +952,96 @@ export default function App() {
       return;
     }
     setDraggingId(entry.id);
-    setDropTargetId(null);
+    setDropTarget(null);
     setContextMenu(null);
   }
 
-  function handleDragOver(entry: GridEntry): void {
-    if (entry.kind === 'app') {
-      setDropTargetId(entry.id);
+  function handleDragOver(entry: GridEntry, mode: DropMode): void {
+    if (draggingId === null || draggingId === entry.id) {
+      return;
     }
+    const nextMode: DropMode = entry.kind === 'folder' ? 'combine' : mode;
+    setDropTarget((previous) =>
+      previous && previous.id === entry.id && previous.mode === nextMode
+        ? previous
+        : { id: entry.id, mode: nextMode },
+    );
   }
 
   function handleDragEnd(): void {
     setDraggingId(null);
-    setDropTargetId(null);
+    setDropTarget(null);
   }
 
-  function handleDrop(entry: GridEntry): void {
+  function handleDrop(entry: GridEntry, mode: DropMode): void {
     const sourceId = draggingId;
     setDraggingId(null);
-    setDropTargetId(null);
-    if (!sourceId || sourceId === entry.id || entry.kind !== 'app') {
+    setDropTarget(null);
+    if (!sourceId || sourceId === entry.id || apps === null) {
       return;
     }
-    const directIds = view.items
-      .filter((item) => item.kind === 'app')
-      .map((item) => item.id);
-    const from = directIds.indexOf(sourceId);
-    const to = directIds.indexOf(entry.id);
-    if (from < 0 || to < 0) {
+    const sourceApp = apps.find((app) => app.id === sourceId);
+    if (!sourceApp) {
       return;
     }
-    const nextOrder = [...directIds];
-    nextOrder.splice(from, 1);
-    nextOrder.splice(Math.min(to, nextOrder.length), 0, sourceId);
-    setSettings((previous) => ({ ...previous, sortBy: 'custom', customOrder: nextOrder }));
+    const sourceName = displayName(sourceApp, settings);
+
+    if (entry.kind === 'folder' && entry.folder) {
+      if (!entry.folder.custom) {
+        pushToast({ tone: 'info', message: '内置分组不支持直接添加应用，可先切换为全部平铺' });
+        return;
+      }
+      if (entry.folder.apps.some((app) => app.id === sourceId)) {
+        return;
+      }
+      const order = flattenViewAppIds(view);
+      const tail = settings.customOrder.filter((id) => !order.includes(id));
+      setSettings((previous) => ({
+        ...previous,
+        sortBy: 'custom',
+        customOrder: [...order, ...tail],
+        customFolders: previous.customFolders.map((folder) =>
+          folder.id === entry.folder?.id && !folder.appIds.includes(sourceId)
+            ? { ...folder, appIds: [...folder.appIds, sourceId] }
+            : folder,
+        ),
+      }));
+      pushToast({
+        tone: 'success',
+        message: `已将「${sourceName}」添加到文件夹「${entry.folder.name}」`,
+      });
+      return;
+    }
+
+    if (entry.kind !== 'app' || !entry.app) {
+      return;
+    }
+    if (mode === 'combine') {
+      const targetApp = entry.app;
+      setPendingFolder({
+        sourceId,
+        targetId: targetApp.id,
+        sourceName,
+        targetName: displayName(targetApp, settings),
+        defaultName: suggestFolderName([targetApp, sourceApp]),
+      });
+      return;
+    }
+
+    const order = flattenViewAppIds(view);
+    const withoutSource = order.filter((id) => id !== sourceId);
+    const targetIndex = withoutSource.indexOf(entry.id);
+    if (targetIndex < 0) {
+      return;
+    }
+    const insertAt = mode === 'before' ? targetIndex : targetIndex + 1;
+    withoutSource.splice(insertAt, 0, sourceId);
+    const tail = settings.customOrder.filter((id) => !withoutSource.includes(id));
+    setSettings((previous) => ({
+      ...previous,
+      sortBy: 'custom',
+      customOrder: [...withoutSource, ...tail],
+    }));
   }
 
   function handleDragOverEvent(event: React.DragEvent<HTMLElement>): void {
@@ -999,7 +1079,8 @@ export default function App() {
       settingsOpen ||
       contextMenu !== null ||
       renameTarget !== null ||
-      deleteTarget !== null
+      deleteTarget !== null ||
+      pendingFolder !== null
     ) {
       return;
     }
@@ -1042,7 +1123,7 @@ export default function App() {
       tagName === 'SELECT' ||
       Boolean(target?.isContentEditable);
 
-    if (renameTarget !== null || deleteTarget !== null) {
+    if (renameTarget !== null || deleteTarget !== null || pendingFolder !== null) {
       return;
     }
     if (settingsOpen) {
@@ -1072,7 +1153,7 @@ export default function App() {
       } else if (editMode) {
         setEditMode(false);
         setDraggingId(null);
-        setDropTargetId(null);
+        setDropTarget(null);
       } else if (isTauriRuntime()) {
         void hideWindow();
       }
@@ -1242,7 +1323,7 @@ export default function App() {
     showLabels: settings.showLabels,
     launchingId,
     draggingId,
-    dropTargetId,
+    dropTarget,
     onActivate: activateEntry,
     onContextMenu: handleContextMenu,
     onHide: hideApplication,
@@ -1352,33 +1433,27 @@ export default function App() {
             {mode === 'pages' ? (
               <div className="pages-view">
                 <div
-                  className={`pages-layer is-active dir-${pageTransition?.dir ?? pageDir}`}
-                  key={`page-${safePage}`}
+                  className="pages-track"
+                  style={{ transform: `translate3d(-${safePage * 100}%, 0, 0)` }}
                 >
-                  <LauncherGrid
-                    {...gridProps}
-                    entries={pageEntries}
-                    editing={editMode}
-                    draggableApps={editMode}
-                    animateIn={false}
-                  />
+                  {pageEntriesList.map((entries, index) => (
+                    <div
+                      key={index}
+                      className={`pages-slide ${index === safePage ? 'is-active' : ''}`}
+                      data-page={index}
+                      aria-hidden={index !== safePage}
+                      inert={index !== safePage}
+                    >
+                      <LauncherGrid
+                        {...gridProps}
+                        entries={entries}
+                        editing={editMode && index === safePage}
+                        draggableApps={index === safePage}
+                        animateIn
+                      />
+                    </div>
+                  ))}
                 </div>
-                {pageTransition && outgoingEntries.length > 0 ? (
-                  <div
-                    className={`pages-layer is-leaving dir-${pageTransition.dir}`}
-                    key={`leaving-${pageTransition.from}-${pageTransition.token}`}
-                    aria-hidden="true"
-                    inert
-                  >
-                    <LauncherGrid
-                      {...gridProps}
-                      entries={outgoingEntries}
-                      editing={editMode}
-                      draggableApps={false}
-                      animateIn={false}
-                    />
-                  </div>
-                ) : null}
               </div>
             ) : null}
 
@@ -1486,7 +1561,9 @@ export default function App() {
             ) : null}
             {mode === 'pages' && totalPages <= 1 ? (
               <p className="footer-hint">
-                {editMode ? '拖动图标调整顺序 · 点 × 隐藏应用 · Esc 完成' : '共 ' + view.items.length + ' 项 · 右键应用可管理'}
+                {editMode
+                  ? '拖动图标调整顺序 · 点 × 隐藏应用 · Esc 完成'
+                  : '共 ' + view.items.length + ' 项 · 拖动图标排序/建文件夹 · 右键可管理'}
               </p>
             ) : null}
             {mode === 'search' ? (
@@ -1607,6 +1684,15 @@ export default function App() {
               onConfirm={() => {
                 void confirmDeleteApplication();
               }}
+            />
+          ) : null}
+
+          {pendingFolder ? (
+            <FolderNameDialog
+              initialName={pendingFolder.defaultName}
+              appNames={[pendingFolder.targetName, pendingFolder.sourceName]}
+              onCancel={() => setPendingFolder(null)}
+              onSave={saveNewFolder}
             />
           ) : null}
         </>

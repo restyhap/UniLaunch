@@ -10,12 +10,14 @@ describe('mergeSettings', () => {
   });
 
   it('returns fresh nested containers every call', () => {
-    const first = mergeSettings(null);
-    first.customOrder.push('x');
+    const first = mergeSettings({ customFolders: [{ id: 'custom:a', name: '组', appIds: ['x'] }] });
+    first.customOrder.push('y');
+    first.customFolders[0]?.appIds.push('z');
     first.hidden.push('y');
     first.renamed.z = 'Z';
     const second = mergeSettings(null);
     expect(second.customOrder).toEqual([]);
+    expect(second.customFolders).toEqual([]);
     expect(second.hidden).toEqual([]);
     expect(second.renamed).toEqual({});
   });
@@ -122,9 +124,38 @@ describe('mergeSettings', () => {
   });
 
   it('serializes a versioned payload that round-trips', () => {
-    const settings = mergeSettings({ theme: 'light', hidden: ['a'] });
+    const settings = mergeSettings({
+      theme: 'light',
+      hidden: ['a'],
+      customFolders: [{ id: 'custom:1', name: ' 设计组 ', appIds: ['a', 'b', 'a'] }],
+    });
     const payload = serializeState(settings);
-    expect(payload.version).toBe(1);
+    expect(payload.version).toBe(2);
+    expect(settings.customFolders).toEqual([{ id: 'custom:1', name: '设计组', appIds: ['a', 'b'] }]);
     expect(mergeSettings(payload)).toEqual(settings);
+  });
+
+  it('migrates legacy v1 default classic grouping to flat and validates custom folders', () => {
+    const migrated = mergeSettings({
+      version: 1,
+      settings: { grouping: 'classic' },
+    });
+    expect(migrated.grouping).toBe('flat');
+    expect(mergeSettings({ version: 1, settings: { grouping: 'category' } }).grouping).toBe('category');
+
+    const sanitized = mergeSettings({
+      customFolders: [
+        { id: 'custom:a', name: '  工作  ', appIds: ['one', 'two', 'one'] },
+        { id: 'custom:a', name: '重复 id', appIds: ['three'] },
+        { id: 'custom:b', name: '   ', appIds: ['four'] },
+        { id: 'custom:c', name: '空成员', appIds: [] },
+        { id: 'custom:d', name: '去重', appIds: ['two', 42, 'three'] },
+        'bad',
+      ],
+    });
+    expect(sanitized.customFolders).toEqual([
+      { id: 'custom:a', name: '工作', appIds: ['one', 'two'] },
+      { id: 'custom:d', name: '去重', appIds: ['three'] },
+    ]);
   });
 });

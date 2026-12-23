@@ -35,6 +35,13 @@ export interface UsageStat {
   lastUsedAt: number;
 }
 
+/** 用户拖拽创建的自定义文件夹：只保存在 UniLaunch 设置中，不移动应用或改变系统布局。 */
+export interface CustomFolder {
+  id: string;
+  name: string;
+  appIds: string[];
+}
+
 export interface Settings {
   theme: ThemeMode;
   wallpaper: WallpaperId;
@@ -54,6 +61,8 @@ export interface Settings {
   gestureEnabled: boolean;
   /** 整理模式拖出的直接应用顺序。 */
   customOrder: string[];
+  /** 用户在 UniLaunch 中拖拽创建的自定义文件夹（虚拟分组）。 */
+  customFolders: CustomFolder[];
   /** 用户在 UniLaunch 中隐藏的应用 id。 */
   hidden: string[];
   /** appId → 自定义显示名（仅本应用内生效）。 */
@@ -63,7 +72,7 @@ export interface Settings {
 }
 
 export interface PersistedState {
-  version: 1;
+  version: 2;
   settings: Settings;
 }
 
