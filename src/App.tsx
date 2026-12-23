@@ -186,6 +186,8 @@ export default function App() {
   const gestureNoticeRef = useRef(false);
   const gestureConflictNoticeRef = useRef(false);
   const wheelRef = useRef(createWheelState());
+  const lastDiscreteWheelAtRef = useRef(0);
+  const pageRef = useRef(0);
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<
     (options: { force: boolean; announce: boolean; silent?: boolean }) => Promise<void>
@@ -509,6 +511,7 @@ export default function App() {
   );
   const totalPages = pageSlice.totalPages;
   const safePage = pageSlice.page;
+  pageRef.current = safePage;
   const mode: ViewMode =
     apps === null
       ? 'empty'
@@ -635,13 +638,15 @@ export default function App() {
   const goToPage = useCallback(
     (target: number): void => {
       const clamped = Math.min(Math.max(0, target), Math.max(0, totalPages - 1));
-      if (clamped === safePage) {
+      // 用 ref 记录当前/已排队的目标页：连续两个滑动即使落在同一帧，也会按第 2、3 页依次前进。
+      if (clamped === pageRef.current) {
         return;
       }
+      pageRef.current = clamped;
       mountPage(clamped, totalPages);
       setPage(clamped);
     },
-    [safePage, totalPages, mountPage],
+    [totalPages, mountPage],
   );
 
   function focusAbsoluteItem(absoluteIndex: number): void {
@@ -1346,14 +1351,28 @@ export default function App() {
     ) {
       return;
     }
+    // 不同设备的 wheel 单位不同：触控板/平滑滚轮为像素；普通滚轮为行/页，统一折算成像素阈值。
+    const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 320 : 1;
+    const deltaX = event.deltaX * unit;
+    const deltaY = event.deltaY * unit;
     const horizontal =
-      Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.shiftKey ? event.deltaY : 0;
+      Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : event.shiftKey ? deltaY : 0;
     if (horizontal === 0) {
       return;
     }
-    const direction = wheelGestureDirection(wheelRef.current, horizontal, performance.now());
+    const now = performance.now();
+    if (event.deltaMode !== 0) {
+      // 离散滚轮没有惯性阶段：一次有效拨动翻一页，仅防抖 90ms，避免和触控板状态机互相锁死。
+      if (Math.abs(horizontal) < 24 || now - lastDiscreteWheelAtRef.current < 90) {
+        return;
+      }
+      lastDiscreteWheelAtRef.current = now;
+      goToPage(pageRef.current + (horizontal > 0 ? 1 : -1));
+      return;
+    }
+    const direction = wheelGestureDirection(wheelRef.current, horizontal, now);
     if (direction !== 0) {
-      goToPage(safePage + direction);
+      goToPage(pageRef.current + direction);
     }
   }
 

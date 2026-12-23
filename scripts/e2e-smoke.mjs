@@ -762,25 +762,40 @@ async function main() {
     ok(true, '点击第 2 页应切回第二页且轨道位移 -100%');
     await page.locator('button[aria-label="第 1 页"]').click();
     await page.waitForFunction(() => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '0');
-    // 连续两次真实横向手势（中间越过衰减尾再加速）应依次到第 2、3 页，不连跳。
-    for (let pageIndex = 1; pageIndex <= 2; pageIndex += 1) {
-      await page.evaluate(() => {
-        const stage = document.querySelector('.stage');
-        const deltas = [90, 76, 62, 48, 34, 22, 13, 7];
-        deltas.forEach((deltaX, index) => {
-          window.setTimeout(() => {
-            stage?.dispatchEvent(new WheelEvent('wheel', { deltaX, deltaY: 0, bubbles: true }));
-          }, index * 24);
-        });
-      });
-      await page.waitForFunction(
-        (expected) =>
-          document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === String(expected),
-        pageIndex,
+    // 用逐帧调度还原真实触控板的一次滑动：先加速过阈值，再让惯性尾巴出现噪声上翘。
+    // 旧逻辑会把尾部的 6 -> 12 误判成新手势而一次滑到第三页；新逻辑必须最多翻一页。
+    const dispatchWheelTrace = async (deltas, interval = 16) => {
+      await page.evaluate(
+        async ({ trace, intervalMs }) => {
+          const stage = document.querySelector('.stage');
+          for (const deltaX of trace) {
+            await new Promise((resolve) => window.setTimeout(resolve, intervalMs));
+            stage?.dispatchEvent(
+              new WheelEvent('wheel', { deltaX, deltaY: 0, bubbles: true, cancelable: true }),
+            );
+          }
+        },
+        { trace: deltas, intervalMs: interval },
       );
-      await delay(220);
-    }
-    ok(true, '三页下连续两次横向滚动手势应逐页切换，不会因惯性连跳到第三页或卡住');
+    };
+    await dispatchWheelTrace([
+      10, 16, 24, 34, 50, 70, 90, 104, 96, 82, 68, 52, 38, 26, 16, 9, 6, 12, 8, 15, 7, 5, 4, 6, 11,
+      6,
+    ]);
+    await page.waitForFunction(
+      () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '1',
+    );
+    await page.waitForTimeout(80);
+    ok(
+      (await page.locator('.pages-slide.is-active').getAttribute('data-page')) === '1',
+      '一次滑动连同噪声惯性尾应只翻到第 2 页，不得连跳到第 3 页',
+    );
+    // 第一次滑动刚结束就立刻进行第二次滑动（不等待长静默），仍应马上到第 3 页。
+    await dispatchWheelTrace([12, 18, 26, 34, 42, 48]);
+    await page.waitForFunction(
+      () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '2',
+    );
+    ok(true, '连续两次横向滑动无需长延迟即可依次到第 2、3 页，不连跳也不卡住');
 
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);
 

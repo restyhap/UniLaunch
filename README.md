@@ -11,6 +11,8 @@
 | **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
+> LaunchOS 原生体验对照、逐项优缺点与改进路线见 [`LAUNCHOS-COMPARISON.md`](./LAUNCHOS-COMPARISON.md)。
+
 ---
 
 ## 1. 产品设计
@@ -288,12 +290,12 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | 命令 | 覆盖 | 本次实测结果 |
 |---|---|---|
 | `npm run typecheck` | TypeScript 严格模式（`strict` + `noUnusedLocals`） | 通过，0 error |
-| `npm test` | 6 个测试文件：catalog（20）、layout（16）、pagination（5）、settings（10）、format（3）、wheel（4），共 58 个测试用例 | 58/58 通过 |
-| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认，共 79 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 79/79 通过（Google Chrome headless） |
+| `npm test` | 6 个测试文件：catalog（20）、layout（16）、pagination（5）、settings（10）、format（3）、wheel（8），共 62 个测试用例 | 62/62 通过 |
+| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，共 80 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 80/80 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 36 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项 | 36/36 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
 | `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.0_aarch64.dmg` 2.90 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `e66cb9998b6a79698f228c1b08e1ec2fc74fecec5391642566f9c82e44167b94` |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `d7d560af5c9e6a9cd8ff28c180f69eaa27b869bd55b34cc651ecd6531db4f215` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 
