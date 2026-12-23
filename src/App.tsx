@@ -1230,6 +1230,54 @@ export default function App() {
     const folderName = activeFolder.name;
     const appId = source.id;
     const label = source.label;
+    // 拖出的应用按默认排序（系统优先 + 名称）重新插回当前顶层网格：
+    // 找到默认顺序里最近的、仍在顶层的直接应用，插到它后面/前面；
+    // 这样即使文件夹是旧版本展平过的顺序，也能回到按默认排序的原本位置。
+    const defaultView = buildCatalogView(apps ?? [], {
+      ...settings,
+      grouping: 'flat',
+      sortBy: 'default',
+      customFolders: [],
+    });
+    const defaultOrder = defaultView.items.flatMap((item) => (item.kind === 'app' ? [item.id] : []));
+    const claimed = new Set<string>();
+    for (const folder of settings.customFolders) {
+      for (const memberId of folder.appIds) {
+        if (folder.id === folderId && memberId === appId) {
+          continue;
+        }
+        claimed.add(memberId);
+      }
+    }
+    const defaultIndex = defaultOrder.indexOf(appId);
+    let previousDefaultId: string | null = null;
+    let nextDefaultId: string | null = null;
+    for (let index = defaultIndex - 1; index >= 0; index -= 1) {
+      const candidate = defaultOrder[index];
+      if (!claimed.has(candidate)) {
+        previousDefaultId = candidate;
+        break;
+      }
+    }
+    for (let index = defaultIndex + 1; index < defaultOrder.length; index += 1) {
+      const candidate = defaultOrder[index];
+      if (!claimed.has(candidate)) {
+        nextDefaultId = candidate;
+        break;
+      }
+    }
+    const placedOrder = currentOrderBase().filter((token) => token !== appId);
+    const anchorId = previousDefaultId ?? nextDefaultId;
+    if (anchorId !== null) {
+      const anchorIndex = placedOrder.indexOf(anchorId);
+      if (anchorIndex >= 0) {
+        placedOrder.splice(previousDefaultId !== null ? anchorIndex + 1 : anchorIndex, 0, appId);
+      } else {
+        placedOrder.push(appId);
+      }
+    } else {
+      placedOrder.push(appId);
+    }
     setSettings((previous) => {
       const folder = previous.customFolders.find((item) => item.id === folderId);
       if (!folder || !folder.appIds.includes(appId)) {
@@ -1240,7 +1288,7 @@ export default function App() {
         return {
           ...previous,
           customFolders: previous.customFolders.filter((item) => item.id !== folderId),
-          customOrder: previous.customOrder.filter((token) => token !== folderId),
+          customOrder: placedOrder.filter((token) => token !== folderId),
         };
       }
       return {
@@ -1248,6 +1296,7 @@ export default function App() {
         customFolders: previous.customFolders.map((item) =>
           item.id === folderId ? { ...item, appIds: remaining } : item,
         ),
+        customOrder: placedOrder,
       };
     });
     setOpenFolderId(null);

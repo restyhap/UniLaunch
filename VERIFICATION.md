@@ -51,7 +51,7 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 | 文件 | 大小 | 校验 |
 |---|---|---|
 | `src-tauri/target/release/bundle/macos/UniLaunch.app` | 4.16 MiB | arm64；`CFBundleShortVersionString=0.3.0`；`CFBundleIdentifier=com.unilaunch.desktop`；ad-hoc 签名；`NSAccessibilityUsageDescription` 存在 |
-| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `878d08429b6bd849d4e3b257b8b13beeeee948fd578ca1d5418ef06f51382a85` |
+| `src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg` | 2.89 MiB | `hdiutil verify` checksum VALID；SHA-256 `e66cb9998b6a79698f228c1b08e1ec2fc74fecec5391642566f9c82e44167b94` |
 
 ## 4. 真实桌面核验
 
@@ -88,9 +88,9 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 ### 4.2.2 文件夹弹窗、拖出回原位与首屏/动画优化（0.3.0 后续构建，未发版）
 
 - **文件夹弹窗**：点击自定义文件夹不再把主舞台切到 `.folder-view`，而是在模糊遮罩上显示居中的 `.folder-modal-card`（宽度随内容收缩，最大 760px；`role=dialog`/`aria-modal`，背景 header/main/footer 设 `inert`）；方向键只在弹窗网格内移动，Esc/点遮罩/关闭按钮退出后焦点回到文件夹图块。Chrome headless 真实建组截图核对弹窗居中、毛玻璃卡片与 3 个成员布局。
-- **拖出应用按原顺序位置归位**：文件夹内部网格禁用合并落点、仅保留前后排序；把成员拖出卡片外时卡片收缩变淡并显示「松开即可移出文件夹」提示，松手后从 `customFolders.appIds` 移除、关闭弹窗并提示；移空时同时清理文件夹与 `customOrder` 中的 `custom:...` token。创建、追加、排序文件夹时均沿用 `customOrder` 稳定底稿，保留成员原本的应用 token（成员期间被文件夹 claim 隐藏），因此拖出后 `buildCatalogView` 会把应用放回原本的平铺相对位置。E2E 断言拖出 Notion 后回到 Minecraft → MonitorControl → Notion → OBS Studio 的原始前后顺序、成员数 3→2、文件夹/弹窗状态与持久化正确；同时拦截弹窗卸载后浏览器补发的 click，避免误启动背景图块。
+- **拖出应用按原顺序位置归位**：文件夹内部网格禁用合并落点、仅保留前后排序；把成员拖出卡片外时卡片收缩变淡并显示「松开即可移出文件夹」提示，松手后从 `customFolders.appIds` 移除、关闭弹窗并提示；移空时同时清理文件夹与 `customOrder` 中的 `custom:...` token。创建、追加、排序文件夹时均沿用 `customOrder` 稳定底稿，不展平丢失成员/其它文件夹的顺序 token；拖出时按默认排序（系统优先 + 名称）在当前顶层网格找到最近的直接应用邻居，把该应用插回默认排序的原本位置，兼容旧版已展平过 `customOrder` 的文件夹。E2E 断言拖出 Notion 后回到 Minecraft → MonitorControl → Notion → OBS Studio 的原始前后顺序、成员数 3→2、文件夹/弹窗状态与持久化正确；同时拦截弹窗卸载后浏览器补发的 click，避免误启动背景图块。
 - **首屏卡顿原因与优化**：原因三条——首次扫描完成时一次性挂载全部页面并解码 100+ 图标；所有分页网格同时播放 280ms 入场动画与悬停过渡竞争主线程；旧文件夹视图与整页切换造成大范围重排。现在首屏只挂载当前页，翻页目标页同步挂载，剩余页在浏览器 `requestIdleCallback` 空闲时用 React `startTransition` 低优先级预挂载；分页网格不再播放入场动画，首屏容器仅做 160ms 单层透明度淡入；`.app` 改为 `overflow: clip` 彻底杜绝聚焦/拖拽导致隐藏横向滚动。反射 `folder-modal-card` 的打开只做一层居中缩放/透明度，拖出提示用独立 fixed 浮层。
-- **本轮验证**：`npm run typecheck` 0 error；Vitest **58/58**；Rust `cargo test` **36/36**；E2E **79/79**；`npm run build` 通过；`npx tauri build` 成功产出 `UniLaunch.app`（4.17 MiB）与 `UniLaunch_0.3.0_aarch64.dmg`（2.90 MiB，SHA-256 `878d08429b6bd849d4e3b257b8b13beeeee948fd578ca1d5418ef06f51382a85`），`hdiutil verify` VALID。
+- **本轮验证**：`npm run typecheck` 0 error；Vitest **58/58**；Rust `cargo test` **36/36**；E2E **79/79**；`npm run build` 通过；`npx tauri build` 成功产出 `UniLaunch.app`（4.17 MiB）与 `UniLaunch_0.3.0_aarch64.dmg`（2.90 MiB，SHA-256 `e66cb9998b6a79698f228c1b08e1ec2fc74fecec5391642566f9c82e44167b94`），`hdiutil verify` VALID。
 - **待用户真机验收**：真实 Tauri 窗口（非浏览器预览）里从文件夹弹窗用鼠标拖出应用的手感、首屏观感与翻页/弹窗主观流畅度仍需手指与真实窗口确认；自动化已验证 DOM/状态与浏览器端真实鼠标拖拽路径。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
