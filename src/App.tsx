@@ -1,5 +1,10 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react';
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  WheelEvent as ReactWheelEvent,
+} from 'react';
 import { RefreshCw, Search, Settings as SettingsIcon, Sparkles, X } from 'lucide-react';
 import {
   formatError,
@@ -12,6 +17,8 @@ import {
   loadPersistedState,
   onRescanRequested,
   onScrollPhase,
+  onWindowHiding,
+  onWindowShowing,
   openConfigDir,
   openGestureSettings,
   openTrackpadSettings,
@@ -196,6 +203,8 @@ export default function App() {
   const nativeWheelRef = useRef(createNativeWheelState());
   const lastDiscreteWheelAtRef = useRef(0);
   const pageRef = useRef(0);
+  const appRootRef = useRef<HTMLDivElement>(null);
+  const windowAnimTimerRef = useRef<number | null>(null);
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<
     (options: { force: boolean; announce: boolean; silent?: boolean }) => Promise<void>
@@ -337,6 +346,24 @@ export default function App() {
     });
   }, []);
 
+  // 后端整窗淡入/淡出时，内容层同步做轻微位移/缩放；只动 transform/opacity，单层合成。
+  useEffect(() => {
+    const offShowing = onWindowShowing(() => {
+      playWindowAnimation('is-revealing', 230);
+    });
+    const offHiding = onWindowHiding(() => {
+      playWindowAnimation('is-leaving', 130);
+    });
+    return () => {
+      offShowing();
+      offHiding();
+      if (windowAnimTimerRef.current !== null) {
+        window.clearTimeout(windowAnimTimerRef.current);
+        windowAnimTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // macOS 触控板手势：启动后读取一次状态；未授权时提醒一次（不主动弹系统授权框）。
   useEffect(() => {
     if (!hydrated || platform !== 'macos' || !isTauriRuntime()) {
@@ -454,6 +481,9 @@ export default function App() {
       setFolderDragOutside(false);
       setOpenFolderId(null);
       setContextMenu(null);
+      if (appRootRef.current?.classList.contains('is-leaving')) {
+        playWindowAnimation('is-revealing', 230);
+      }
       window.requestAnimationFrame(() => searchInputRef.current?.focus());
       const now = Date.now();
       if (now - lastAutoRefreshRef.current > 1500) {
@@ -713,6 +743,33 @@ export default function App() {
     setOpenFolderId(null);
   }
 
+  function playWindowAnimation(className: 'is-revealing' | 'is-leaving', durationMs: number): void {
+    const root = appRootRef.current;
+    if (!root) {
+      return;
+    }
+    if (root.classList.contains(className)) {
+      return;
+    }
+    window.clearTimeout(windowAnimTimerRef.current ?? undefined);
+    root.classList.remove('is-revealing', 'is-leaving');
+    // 强制一帧 reflow，确保连续显示/隐藏时动画重新开始。
+    void root.offsetWidth;
+    root.classList.add(className);
+    windowAnimTimerRef.current = window.setTimeout(() => {
+      root.classList.remove(className);
+      windowAnimTimerRef.current = null;
+    }, durationMs);
+  }
+
+  function dismissLauncher(): void {
+    // 先在本地立刻启动内容退场（不等 IPC），后端收到 invoke 后同步开始整窗淡出。
+    playWindowAnimation('is-leaving', 130);
+    void hideWindow().catch((error: unknown) => {
+      console.warn('隐藏启动台窗口失败', error);
+    });
+  }
+
   async function handleLaunch(app: AppEntry): Promise<void> {
     if (launchBusyRef.current) {
       return;
@@ -738,11 +795,7 @@ export default function App() {
         setOpenFolderId(null);
         setSettingsOpen(false);
         setContextMenu(null);
-        try {
-          await hideWindow();
-        } catch (hideError) {
-          console.warn('隐藏启动台窗口失败', hideError);
-        }
+        dismissLauncher();
       } else {
         pushToast({ tone: 'success', message: `已启动「${label}」` });
       }
@@ -1227,9 +1280,14 @@ export default function App() {
       return;
     }
     const rect = card.getBoundingClientRect();
+    // 拖出滞回：至少离开卡片 24px 才算真正移出，避免贴边抖动误把应用移出文件夹。
+    const margin = 24;
     const outside =
       !hasTileTarget &&
-      (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom);
+      (clientX < rect.left - margin ||
+        clientX > rect.right + margin ||
+        clientY < rect.top - margin ||
+        clientY > rect.bottom + margin);
     setFolderDragOutside((previous) => (previous === outside ? previous : outside));
   }
 
@@ -1243,8 +1301,12 @@ export default function App() {
     const card = folderCardRef.current;
     if (card) {
       const rect = card.getBoundingClientRect();
+      const margin = 24;
       const inside =
-        clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+        clientX >= rect.left - margin &&
+        clientX <= rect.right + margin &&
+        clientY >= rect.top - margin &&
+        clientY <= rect.bottom + margin;
       if (inside) {
         return;
       }
@@ -1308,7 +1370,9 @@ export default function App() {
         return previous;
       }
       const remaining = folder.appIds.filter((id) => id !== appId);
-      if (remaining.length === 0) {
+      // 与 LaunchOS 的 Dissolve Folders 一致：拖出后只剩 0 或 1 个成员时自动解散，
+      // 剩余成员在其保留 token 的位置恢复为普通顶层应用。
+      if (remaining.length <= 1) {
         return {
           ...previous,
           customFolders: previous.customFolders.filter((item) => item.id !== folderId),
@@ -1334,9 +1398,9 @@ export default function App() {
     event.preventDefault();
   }
 
-  function handleStageClick(event: ReactMouseEvent<HTMLElement>): void {
-    // 点击启动台的空白区域隐藏界面；图块、按钮、输入框、空状态内容和文件夹标题不动。
-    if (launchBusyRef.current) {
+  function handleStagePointerDown(event: ReactPointerEvent<HTMLElement>): void {
+    // 点击/按下启动台空白区域立即开始隐藏：在 pointerdown 就响应，不等 mouseup/click。
+    if (event.button !== 0 || !event.isPrimary || launchBusyRef.current) {
       return;
     }
     const target = event.target instanceof Element ? event.target : null;
@@ -1353,9 +1417,7 @@ export default function App() {
     setQuery('');
     setOpenFolderId(null);
     setContextMenu(null);
-    void hideWindow().catch((error: unknown) => {
-      console.warn('点击空白隐藏窗口失败', error);
-    });
+    dismissLauncher();
   }
 
   function handleStageWheel(event: ReactWheelEvent<HTMLElement>): void {
@@ -1452,7 +1514,7 @@ export default function App() {
       } else if (openFolderId !== null) {
         closeFolder();
       } else if (isTauriRuntime()) {
-        void hideWindow();
+        dismissLauncher();
       }
       return;
     }
@@ -1681,7 +1743,8 @@ export default function App() {
 
   return (
     <div
-      className="app"
+      ref={appRootRef}
+      className={`app ${draggingId !== null ? 'is-dragging-item' : ''}`}
       data-theme={effectiveTheme}
       data-wp={settings.wallpaper}
       style={appStyle}
@@ -1732,7 +1795,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="stage" inert={activeFolder !== null} onWheel={handleStageWheel} onClick={handleStageClick}>
+          <main className="stage" inert={activeFolder !== null} onWheel={handleStageWheel} onPointerDown={handleStagePointerDown}>
             {mode === 'pages' ? (
               <div className="pages-view">
                 <div

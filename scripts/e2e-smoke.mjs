@@ -109,14 +109,28 @@ async function waitForSettings(page, predicate, message) {
 async function dragTile(page, sourceId, targetId, placement = 'center') {
   const source = page.locator(`[data-tile-id="${sourceId}"]`);
   const target = page.locator(`[data-tile-id="${targetId}"]`);
-  const box = await target.boundingBox();
-  if (!box) {
-    throw new Error(`找不到拖动目标 ${targetId}`);
+  const sourceBox = await source.boundingBox();
+  const targetBox = await target.boundingBox();
+  if (!sourceBox || !targetBox) {
+    throw new Error(`找不到拖动源/目标 ${sourceId} → ${targetId}`);
   }
   const ratio = placement === 'left' ? 0.12 : placement === 'right' ? 0.88 : 0.5;
-  await source.dragTo(target, {
-    targetPosition: { x: box.width * ratio, y: box.height * 0.4 },
-  });
+  const sx = sourceBox.x + sourceBox.width / 2;
+  const sy = sourceBox.y + sourceBox.height / 2;
+  const tx = targetBox.x + targetBox.width * ratio;
+  const ty = targetBox.y + targetBox.height * 0.4;
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(sx + 10, sy, { steps: 3 });
+  await page.mouse.move(tx, ty, { steps: 8 });
+  if (placement === 'center') {
+    const sourceKind = await source.getAttribute('data-kind');
+    if (sourceKind === 'app') {
+      // 与 LaunchOS 的 dropActionHoverDelay 一致：中央合并需稳定停留 190ms。
+      await page.locator(`.tile-slot.is-drop-combine [data-tile-id="${targetId}"]`).waitFor();
+    }
+  }
+  await page.mouse.up();
 }
 
 async function main() {
@@ -259,6 +273,37 @@ async function main() {
     await page.locator('.pages-slide.is-active .launcher-grid').waitFor();
     ok((await page.locator('.search-view').count()) === 0, 'Esc 应清空搜索并返回分页视图');
 
+    // 拖动浮层 + Esc 取消：不改变顺序、不误启动、不隐藏窗口
+    const orderBeforeCancel = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));
+    const cancelBox = await page.locator('[data-tile-id="demo-notion"]').boundingBox();
+    if (!cancelBox) {
+      throw new Error('找不到用于 Esc 取消拖动的 Notion 图块');
+    }
+    await page.mouse.move(cancelBox.x + cancelBox.width / 2, cancelBox.y + cancelBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cancelBox.x + cancelBox.width / 2 + 14, cancelBox.y + cancelBox.height / 2, {
+      steps: 3,
+    });
+    const dragGhost = page.locator('.drag-ghost');
+    await page.locator('.drag-ghost-card').waitFor();
+    ok(
+      (await page.locator('.drag-ghost-label').textContent()) === 'Notion',
+      '拖动开始后应出现跟随指针的图标浮层并显示应用名',
+    );
+    await page.keyboard.press('Escape');
+    await dragGhost.waitFor({ state: 'detached' });
+    await page.mouse.up();
+    const orderAfterCancel = await page
+      .locator('.pages-slide.is-active .tile')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));
+    ok(
+      JSON.stringify(orderAfterCancel) === JSON.stringify(orderBeforeCancel) &&
+        (await page.locator('.toast').filter({ hasText: '已启动「Notion」' }).count()) === 0,
+      'Esc 应取消当前拖动且不改变顺序、不误启动应用',
+    );
+
     // ------------------------------------------------------------------
     // 3. 自定义文件夹：默认平铺 → 拖到应用中央动态提示 → 默认名/命名 → 添加到文件夹 → 打开/返回
     // ------------------------------------------------------------------
@@ -281,8 +326,12 @@ async function main() {
       steps: 3,
     });
     await page.mouse.move(obsidianBox.x + obsidianBox.width / 2, obsidianBox.y + obsidianBox.height * 0.4, {
-      steps: 8,
+      steps: 2,
     });
+    ok(
+      (await page.locator('.tile-slot.is-drop-combine').count()) === 0,
+      '刚进入应用中央时应先按最近一侧排序，不能立即吸附新建文件夹',
+    );
     const combineHint = page.locator('.tile-slot.is-drop-combine .drop-combine-hint');
     await combineHint.waitFor();
     ok(
@@ -369,6 +418,40 @@ async function main() {
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '1');
     checks += 1;
+    // 先验证拖出滞回：只离开卡片 8px（在 24px 缓冲内）松手，不应误移出应用。
+    const folderCardBox = await page.locator('.folder-modal-card').boundingBox();
+    const edgeNotionBox = await page
+      .locator('.folder-modal-card [data-tile-id="demo-notion"]')
+      .boundingBox();
+    if (!folderCardBox || !edgeNotionBox) {
+      throw new Error('找不到文件夹弹窗或其中的 Notion 图块');
+    }
+    await page.mouse.move(
+      edgeNotionBox.x + edgeNotionBox.width / 2,
+      edgeNotionBox.y + edgeNotionBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      edgeNotionBox.x + edgeNotionBox.width / 2 + 10,
+      edgeNotionBox.y + edgeNotionBox.height / 2,
+      { steps: 3 },
+    );
+    await page.mouse.move(folderCardBox.x + folderCardBox.width + 8, folderCardBox.y + folderCardBox.height / 2, {
+      steps: 8,
+    });
+    await page.waitForTimeout(80);
+    ok(
+      (await page.locator('.folder-drop-out-hint').count()) === 0 &&
+        (await page.locator('.folder-modal-card.is-drop-out').count()) === 0,
+      '拖出卡片仅 8px 时应处于 24px 滞回区，不显示移出提示',
+    );
+    await page.mouse.up();
+    await page.locator('.folder-modal-card').waitFor();
+    ok(
+      (await page.locator('.folder-modal-card .tile').count()) === 3,
+      '在卡片边缘滞回区内松手不应把应用移出文件夹',
+    );
+
     // 从文件夹弹窗内把 Notion 拖出卡片外：应删除成员并回到它原本的排序位置。
     const notionTileInFolder = page.locator('.folder-modal-card [data-tile-id="demo-notion"]');
     const notionTileBox = await notionTileInFolder.boundingBox();
@@ -767,8 +850,41 @@ async function main() {
         window.__unilaunchHideCount += 1;
       });
     });
-    await page.locator('.stage').click({ position: { x: 18, y: 300 } });
+    const chromeMotion = await page.evaluate(() => {
+      const app = document.querySelector('.app');
+      const stage = document.querySelector('.stage');
+      if (!app || !stage) {
+        return null;
+      }
+      app.classList.add('is-revealing');
+      const show = getComputedStyle(stage).animationName;
+      app.classList.remove('is-revealing');
+      app.classList.add('is-leaving');
+      const hide = getComputedStyle(stage).animationName;
+      app.classList.remove('is-leaving');
+      return { show, hide };
+    });
+    ok(
+      chromeMotion !== null &&
+        chromeMotion.show.includes('launcher-chrome-in') &&
+        chromeMotion.hide.includes('launcher-chrome-out'),
+      `显示/隐藏应分别绑定入场与退场动画（${JSON.stringify(chromeMotion)}）`,
+    );
+    await page.mouse.move(18, 300);
+    await page.mouse.down();
+    await page.waitForFunction(() => document.querySelector('.app')?.classList.contains('is-leaving'));
+    const hideMotionNow = await page.evaluate(
+      () => getComputedStyle(document.querySelector('.stage')).animationName,
+    );
+    ok(
+      hideMotionNow.includes('launcher-chrome-out'),
+      '点击非应用区域应在 pointerdown 立即启动退场动画，不等 click',
+    );
     await page.waitForFunction(() => window.__unilaunchHideCount === 1);
+    await page.mouse.up();
+    await page.waitForFunction(
+      () => !document.querySelector('.app')?.classList.contains('is-leaving'),
+    );
     ok(true, '点击启动台空白区域应调用隐藏窗口');
     await page.locator('[data-tile-id="demo-figma"]').click();
     await page.locator('.toast').filter({ hasText: '已启动「设计工具」' }).waitFor();

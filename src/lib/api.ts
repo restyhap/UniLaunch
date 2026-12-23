@@ -236,6 +236,48 @@ export function onScrollPhase(handler: (phase: ScrollPhase) => void): () => void
   };
 }
 
+/** 主窗口即将显示（后端已开始整窗淡入），用于触发前端内容入场动画。 */
+export function onWindowShowing(handler: () => void): () => void {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen('unilaunch://window-showing', () => handler()).then((off) => {
+    if (disposed) {
+      off();
+    } else {
+      unlisten = off;
+    }
+  });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
+}
+
+/** 主窗口开始淡出隐藏。 */
+export function onWindowHiding(handler: () => void): () => void {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void listen('unilaunch://window-hiding', () => handler()).then((off) => {
+    if (disposed) {
+      off();
+    } else {
+      unlisten = off;
+    }
+  });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
+}
+
 /** 托盘菜单「重新扫描应用」触发；返回取消监听函数。 */
 export function onRescanRequested(handler: () => void): () => void {
   if (!isTauriRuntime()) {

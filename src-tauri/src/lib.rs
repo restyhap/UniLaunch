@@ -274,6 +274,48 @@ fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("无法打开目录：{err}"))
 }
 
+#[cfg(target_os = "macos")]
+static WINDOW_ANIMATION_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(target_os = "macos")]
+fn set_window_alpha(window: &tauri::WebviewWindow, alpha: f64) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    let Ok(ptr) = window.ns_window() else {
+        return;
+    };
+    let ns_window = ptr.cast::<AnyObject>();
+    unsafe {
+        let _: () = msg_send![ns_window, setAlphaValue: alpha];
+    }
+}
+
+/// 用 NSAnimationContext + NSWindow.animator 做整窗 alpha 淡入/淡出；
+/// 整个窗口（含壁纸与应用网格）由 WindowServer 合成，比只淡出网页内容更顺滑。
+#[cfg(target_os = "macos")]
+fn animate_window_alpha(window: &tauri::WebviewWindow, alpha: f64, duration: f64) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    let Ok(ptr) = window.ns_window() else {
+        return;
+    };
+    let ns_window = ptr.cast::<AnyObject>();
+    unsafe {
+        let cls = objc2::class!(NSAnimationContext);
+        let _: () = msg_send![cls, beginGrouping];
+        let context: *mut AnyObject = msg_send![cls, currentContext];
+        if !context.is_null() {
+            let _: () = msg_send![context, setDuration: duration];
+        }
+        let animator: *mut AnyObject = msg_send![ns_window, animator];
+        if !animator.is_null() {
+            let _: () = msg_send![animator, setAlphaValue: alpha];
+        }
+        let _: () = msg_send![cls, endGrouping];
+    }
+}
+
 /// 把窗口铺满整块屏幕（包括顶部菜单栏、系统 Dock 与 Sidebar 底栏所在区域）：
 /// - 窗口层级 25，高于菜单栏(24)、Dock(20)、Sidebar(3)，因此不会被这些系统/浮层遮挡；
 /// - 直接使用 NSScreen.frame（而非 visibleFrame）避免被系统压回菜单栏下方；
@@ -308,19 +350,67 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
     }
 }
 
-/// 显示启动台：铺满屏幕（Sidebar 底栏上方）并聚焦。
+/// 显示启动台：铺满屏幕并聚焦；隐藏→显示时做整窗淡入。
 pub(crate) fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let already_visible = window.is_visible().unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    apply_launcher_window(&window);
+    #[cfg(target_os = "macos")]
+    {
+        let _ = WINDOW_ANIMATION_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    if already_visible {
         #[cfg(target_os = "macos")]
-        apply_launcher_window(&window);
+        set_window_alpha(&window, 1.0);
         let _ = window.show();
         let _ = window.set_focus();
+        return;
     }
+    #[cfg(target_os = "macos")]
+    set_window_alpha(&window, 0.0);
+    let _ = window.show();
+    let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    animate_window_alpha(&window, 1.0, 0.18);
+    let _ = app.emit("unilaunch://window-showing", ());
 }
 
-/// 隐藏启动台：窗口隐藏后 Dock/Sidebar 图标保持常驻，可再次点击唤回。
+/// 隐藏启动台：先快速整窗淡出（启动台内容同步轻微缩小淡出），完成后再 orderOut；
+/// 淡出期间如果被重新唤起，用 generation 取消旧的隐藏任务，避免把新窗口错误藏掉。
 pub(crate) fn hide_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let generation =
+            WINDOW_ANIMATION_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let _ = app.emit("unilaunch://window-hiding", ());
+        animate_window_alpha(&window, 0.0, 0.10);
+        let app_handle = app.clone();
+        let window_handle = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(112));
+            if WINDOW_ANIMATION_GENERATION.load(std::sync::atomic::Ordering::SeqCst) != generation {
+                return;
+            }
+            let _ = app_handle.run_on_main_thread(move || {
+                if WINDOW_ANIMATION_GENERATION.load(std::sync::atomic::Ordering::SeqCst) == generation {
+                    let _ = window_handle.hide();
+                    // 隐藏后恢复 alpha=1，下一次 show 会先设 0 再淡入，避免旧动画残留透明窗口。
+                    set_window_alpha(&window_handle, 1.0);
+                }
+            });
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
         let _ = window.hide();
     }
 }

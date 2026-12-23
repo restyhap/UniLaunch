@@ -237,6 +237,45 @@ select:focus-visible {
   -webkit-user-select: none;
 }
 
+/* 窗口淡入/淡出时同步给页面骨架一个很轻的位移+缩放；整窗 alpha 由原生 NSWindow 做。 */
+@keyframes launcher-chrome-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes launcher-chrome-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0.35;
+    transform: translate3d(0, 5px, 0) scale(0.992);
+  }
+}
+
+.app.is-revealing .topbar,
+.app.is-revealing .stage,
+.app.is-revealing .footer {
+  animation: launcher-chrome-in 210ms var(--ease-out) both;
+}
+
+.app.is-revealing .stage {
+  animation-delay: 18ms;
+}
+
+.app.is-leaving .topbar,
+.app.is-leaving .stage,
+.app.is-leaving .footer {
+  animation: launcher-chrome-out 115ms var(--ease-out) both;
+}
+
 .backdrop {
   position: absolute;
   inset: 0;
@@ -1214,11 +1253,79 @@ select:focus-visible {
 }
 
 .tile.is-dragging {
-  opacity: 0.38;
+  opacity: 1;
 }
 
 .tile.is-dragging .tile-icon-wrap {
-  transform: scale(0.92);
+  opacity: 0.3;
+  transform: scale(0.9);
+  filter: grayscale(0.25);
+}
+
+.tile.is-dragging .tile-label {
+  opacity: 0.35;
+}
+
+/* 拖动浮层：跟随指针的独立合成层，不在拖动时重排网格或重渲染整页。 */
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 96;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.drag-ghost-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  transform: translate(-50%, -62%);
+  animation: drag-ghost-in 120ms var(--ease-out) both;
+}
+
+.drag-ghost-icon {
+  width: var(--ghost-icon, 64px);
+  height: var(--ghost-icon, 64px);
+  filter: drop-shadow(0 12px 20px rgba(2, 6, 20, 0.42));
+}
+
+.drag-ghost-icon .app-glyph-img,
+.drag-ghost-icon .app-glyph-fallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 22%;
+}
+
+.drag-ghost-label {
+  max-width: 150px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  color: #ffffff;
+  background: rgba(9, 15, 36, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 6px 14px rgba(2, 6, 20, 0.36);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes drag-ghost-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -58%) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -62%) scale(1.04);
+  }
 }
 
 /* 拖到应用中央：动态显示「新建文件夹」吸附效果。 */
@@ -1226,8 +1333,18 @@ select:focus-visible {
   transform: translateY(-3px) scale(1.075);
   outline: 2px dashed rgba(255, 255, 255, 0.95);
   outline-offset: 6px;
-  box-shadow: 0 0 0 10px rgba(122, 166, 255, 0.24), 0 16px 32px rgba(2, 6, 20, 0.32);
+  box-shadow: 0 0 0 10px rgba(122, 166, 255, 0.26), 0 16px 32px rgba(2, 6, 20, 0.32);
   transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+  animation: merge-target-pulse 520ms ease-in-out infinite alternate;
+}
+
+@keyframes merge-target-pulse {
+  from {
+    box-shadow: 0 0 0 8px rgba(122, 166, 255, 0.2), 0 14px 28px rgba(2, 6, 20, 0.3);
+  }
+  to {
+    box-shadow: 0 0 0 13px rgba(122, 166, 255, 0.32), 0 18px 34px rgba(2, 6, 20, 0.36);
+  }
 }
 
 .tile-slot.is-drop-combine .tile-label {
@@ -2630,6 +2747,13 @@ select:focus-visible {
 /* --------------------------------------------------------------------------
    通知
    -------------------------------------------------------------------------- */
+/* 拖拽进行中，Toast 整体完全穿透，避免通知按钮挡住下层应用/文件夹落点。 */
+.app.is-dragging-item .toast-region,
+.app.is-dragging-item .toast,
+.app.is-dragging-item .toast * {
+  pointer-events: none !important;
+}
+
 .toast-region {
   position: fixed;
   left: 50%;
@@ -2645,7 +2769,8 @@ select:focus-visible {
 }
 
 .toast {
-  pointer-events: auto;
+  /* Toast 本身不截获拖拽/点击，只有操作按钮可点，避免遮挡下层应用拖放落点。 */
+  pointer-events: none;
   max-width: 100%;
   display: flex;
   align-items: center;
@@ -2697,6 +2822,7 @@ select:focus-visible {
 }
 
 .toast-action {
+  pointer-events: auto;
   flex: none;
   height: 28px;
   padding: 0 10px;
@@ -2719,6 +2845,7 @@ select:focus-visible {
 }
 
 .toast-dismiss {
+  pointer-events: auto;
   flex: none;
   width: 26px;
   height: 26px;
