@@ -64,6 +64,40 @@ select:focus-visible {
   --motion-page-enter: 280ms;
   --motion-page-leave: 200ms;
   --motion-hover: 220ms;
+  /* 与 LaunchOS 翻页一致的临界阻尼弹簧（response≈0.5s, dampingFraction=1.0）：
+     对 p(t)=1-(1+ωt)e^(-ωt) 采样成 CSS linear() 曲线，0.68s 内自然停稳，无回弹过冲。 */
+  --motion-page-spring: 680ms;
+  --page-spring-easing: linear(
+    0,
+    0.0381 3.57%,
+    0.1253 7.14%,
+    0.2332 10.71%,
+    0.3449 14.29%,
+    0.4508 17.86%,
+    0.5464 21.43%,
+    0.6296 25%,
+    0.7005 28.57%,
+    0.7597 32.14%,
+    0.8085 35.71%,
+    0.8482 39.29%,
+    0.8803 42.86%,
+    0.906 46.43%,
+    0.9265 50%,
+    0.9427 53.57%,
+    0.9554 57.14%,
+    0.9655 60.71%,
+    0.9733 64.29%,
+    0.9794 67.86%,
+    0.9841 71.43%,
+    0.9878 75%,
+    0.9906 78.57%,
+    0.9928 82.14%,
+    0.9945 85.71%,
+    0.9958 89.29%,
+    0.9968 92.86%,
+    0.9976 96.43%,
+    1
+  );
   --icon-size: 70px;
 }
 
@@ -631,7 +665,14 @@ select:focus-visible {
   width: 100%;
   height: 100%;
   will-change: transform;
-  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* 不支持 linear() 的旧浏览器回退到近似曲线；支持时使用实测的临界阻尼弹簧。 */
+  transition: transform var(--motion-page-spring) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .pages-track {
+    transition-timing-function: var(--page-spring-easing);
+  }
 }
 
 .pages-slide {
@@ -1245,11 +1286,6 @@ select:focus-visible {
   color: #ffffff;
   pointer-events: none;
   box-sizing: border-box;
-}
-
-/* Sidebar 的底栏是屏幕底部独立浮层：整窗仍铺满屏幕，但分页点等底部控件抬高避让。 */
-.app[data-sidebar="true"] .footer {
-  margin-bottom: 8px;
 }
 
 .footer > * {

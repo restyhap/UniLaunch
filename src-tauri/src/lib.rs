@@ -272,23 +272,20 @@ fn open_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("无法打开目录：{err}"))
 }
 
-/// 把窗口铺成整屏启动台（不新建 Space、不改系统就绪的菜单栏/Dock 偏好）：
-/// - 窗口层级设为 25，高于菜单栏(24)与 Dock(20)，因此顶部菜单栏被完全覆盖；
-/// - Sidebar 运行时其底栏位于屏幕底部约 90pt，窗口底边停在底栏上方，保证底栏图标仍可见可点，
-///   也不会出现窗口被系统约束在菜单栏下方的问题；
-/// - Sidebar 未运行时窗口覆盖整块屏幕。
+/// 把窗口铺满整块屏幕（包括顶部菜单栏、系统 Dock 与 Sidebar 底栏所在区域）：
+/// - 窗口层级 25，高于菜单栏(24)、Dock(20)、Sidebar(3)，因此不会被这些系统/浮层遮挡；
+/// - 直接使用 NSScreen.frame（而非 visibleFrame）避免被系统压回菜单栏下方；
+/// - 不新建 Space，隐藏时只隐藏窗口，其他应用界面恢复原样。
 #[cfg(target_os = "macos")]
 fn apply_launcher_window(window: &tauri::WebviewWindow) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_foundation::NSRect;
 
     let Ok(ptr) = window.ns_window() else {
         return;
     };
     let ns_window = ptr.cast::<AnyObject>();
-    let sidebar = sidebar_active();
-    let bottom_reserve: f64 = if sidebar { 90.0 } else { 0.0 };
     unsafe {
         let screen: *mut AnyObject = msg_send![ns_window, screen];
         let screen = if screen.is_null() {
@@ -301,14 +298,11 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
             return;
         }
         let frame: NSRect = msg_send![screen, frame];
-        // Cocoa 原点在左下角：底部留给 Sidebar，高度向上延伸到屏幕顶端（覆盖菜单栏区域）。
-        let target = NSRect::new(
-            NSPoint::new(frame.origin.x, frame.origin.y + bottom_reserve),
-            NSSize::new(frame.size.width, frame.size.height - bottom_reserve),
-        );
+        // 与 NSScreen.frame 完全重合：覆盖菜单栏与屏幕底部 Dock/底栏区域。
         let _: () = msg_send![ns_window, setLevel: 25_i64];
         let _: () = msg_send![ns_window, setCollectionBehavior: 1_usize];
-        let _: () = msg_send![ns_window, setFrame: target, display: true];
+        let _: () = msg_send![ns_window, setFrame: frame, display: true];
+        let _: () = msg_send![ns_window, setLevel: 25_i64];
     }
 }
 

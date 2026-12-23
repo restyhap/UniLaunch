@@ -446,7 +446,6 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // 派生数据
   // ---------------------------------------------------------------------------
-  const sidebarActive = platform === 'macos' && runtime?.sidebarActive === true;
   const layout = useMemo(
     () =>
       computeLayout(viewport.width, viewport.height, {
@@ -454,7 +453,6 @@ export default function App() {
         columns: settings.columns,
         rows: settings.rows,
         showLabels: settings.showLabels,
-        safeBottom: sidebarActive ? 8 : 0,
       }),
     [
       viewport.width,
@@ -463,7 +461,6 @@ export default function App() {
       settings.columns,
       settings.rows,
       settings.showLabels,
-      sidebarActive,
     ],
   );
 
@@ -1340,7 +1337,6 @@ export default function App() {
       className="app"
       data-theme={effectiveTheme}
       data-wp={settings.wallpaper}
-      data-sidebar={sidebarActive ? 'true' : 'false'}
       style={appStyle}
       onDragOver={handleDragOverEvent}
     >

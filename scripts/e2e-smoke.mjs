@@ -386,13 +386,14 @@ async function main() {
         return (
           track instanceof HTMLElement &&
           track.style.transform.includes('-100%') &&
-          style.transitionDuration.includes('0.32s') &&
+          style.transitionDuration.includes('0.68s') &&
+          style.transitionTimingFunction.includes('linear') &&
           slots.length > 0 &&
           slots.every((slot) => getComputedStyle(slot).animationName === 'none') &&
           document.querySelectorAll('.pages-layer').length === 0
         );
       }),
-      '左右翻页应由整条 pages-track 以 0.32s 横向滑动，不再给应用单独播进入动画',
+      '左右翻页应由整条 pages-track 以 0.68s 临界阻尼弹簧曲线横向滑动，不给应用单独播进入动画',
     );
     await page.waitForFunction(
       () =>

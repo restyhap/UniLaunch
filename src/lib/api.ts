@@ -96,7 +96,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.2.9',
+    version: '0.3.0',
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
