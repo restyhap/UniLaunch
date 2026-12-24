@@ -739,8 +739,9 @@ export default function App() {
   }, [mode, activeFolder]);
 
   // 文件夹从源图标位置展开：测量最终卡片位置后，用 FLIP（仅 transform/opacity）从源图标矩形放大到居中弹窗。
+  // 只依赖 openFolderId：文件夹内部排序会刷新 activeFolder 对象，但弹窗必须保持打开，不能重播入场动画。
   useLayoutEffect(() => {
-    if (openFolderId === null || activeFolder === null) {
+    if (openFolderId === null) {
       return;
     }
     const card = folderCardRef.current;
@@ -784,7 +785,7 @@ export default function App() {
         { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
       );
     }
-  }, [openFolderId, activeFolder]);
+  }, [openFolderId]);
 
   useEffect(() => {
     if (openFolderId !== null && activeFolder === null) {

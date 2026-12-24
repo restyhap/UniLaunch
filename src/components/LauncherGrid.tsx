@@ -577,6 +577,10 @@ export function LauncherGrid({
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
+    if (drag.active) {
+      // 松手前用最终坐标再解析一次落点，避免最后一次 pointermove 尚未处理时提交旧目标。
+      moveDragRef.current(event);
+    }
     dragRef.current = null;
     clearCombineTimer(drag);
     setGhostEntry(null);

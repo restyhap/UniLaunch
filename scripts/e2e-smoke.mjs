@@ -457,6 +457,62 @@ async function main() {
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '1');
     checks += 1;
+    // 文件夹内部调整顺序：弹窗必须保持同一个 DOM/打开状态，不能因 activeFolder 刷新而重播 FLIP 展开动画。
+    await page.evaluate(() => {
+      const card = document.querySelector('.folder-modal-card');
+      if (!card) return;
+      card.dataset.persist = 'kept';
+      window.__folderCardAnimations = 0;
+      const originalAnimate = card.animate.bind(card);
+      card.animate = (...args) => {
+        window.__folderCardAnimations += 1;
+        return originalAnimate(...args);
+      };
+    });
+    const folderLinearBox = await page
+      .locator('.folder-modal-card [data-tile-id="demo-linear"]')
+      .boundingBox();
+    const folderObsidianBox = await page
+      .locator('.folder-modal-card [data-tile-id="demo-obsidian"]')
+      .boundingBox();
+    if (!folderLinearBox || !folderObsidianBox) {
+      throw new Error('找不到文件夹内部排序测试图块');
+    }
+    await page.mouse.move(
+      folderLinearBox.x + folderLinearBox.width / 2,
+      folderLinearBox.y + folderLinearBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      folderLinearBox.x + folderLinearBox.width / 2 + 10,
+      folderLinearBox.y + folderLinearBox.height / 2,
+      { steps: 3 },
+    );
+    await page.mouse.move(
+      folderObsidianBox.x + folderObsidianBox.width * 0.15,
+      folderObsidianBox.y + folderObsidianBox.height * 0.4,
+      { steps: 4 },
+    );
+    await page.mouse.up();
+    await waitForSettings(
+      page,
+      (s) => s.customFolders?.[0]?.appIds?.[0] === 'demo-linear',
+      '文件夹内部排序写入持久化',
+    );
+    ok(
+      await page.evaluate(() => {
+        const card = document.querySelector('.folder-modal-card');
+        return (
+          card?.dataset.persist === 'kept' &&
+          card.querySelector('.tile')?.getAttribute('data-tile-id') === 'demo-linear'
+        );
+      }),
+      '文件夹内部拖动应实时换位并保持同一个弹窗 DOM，不重新打开',
+    );
+    ok(
+      (await page.evaluate(() => window.__folderCardAnimations ?? -1)) === 0,
+      '文件夹内部排序后不应重播从源图标展开的 FLIP 动画',
+    );
     // 先验证拖出滞回：只离开卡片 8px（在 24px 缓冲内）松手，不应误移出应用。
     const folderCardBox = await page.locator('.folder-modal-card').boundingBox();
     const edgeNotionBox = await page
