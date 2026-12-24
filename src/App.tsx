@@ -435,22 +435,22 @@ export default function App() {
     };
   }, []);
 
-  // 透明磨砂壁纸：桌面清晰度（透出 alpha）与真实高斯模糊半径分别同步到原生层。
+  // 所有壁纸共用同一套质感参数：桌面透出（原生 alpha）与真实高斯模糊半径同步到原生层。
   useEffect(() => {
-    if (settings.wallpaper !== 'frosted' || !isTauriRuntime()) {
+    if (!isTauriRuntime()) {
       return;
     }
     void setFrostedClarity(frostValues.clarity).catch((error: unknown) => {
-      console.warn('调整透明磨砂清晰度失败', error);
+      console.warn('调整壁纸桌面透出失败', error);
     });
   }, [settings.wallpaper, frostValues.clarity]);
 
   useEffect(() => {
-    if (settings.wallpaper !== 'frosted' || !isTauriRuntime()) {
+    if (!isTauriRuntime()) {
       return;
     }
     void setFrostedBlur(frostValues.blur).catch((error: unknown) => {
-      console.warn('调整透明磨砂模糊半径失败', error);
+      console.warn('调整壁纸模糊半径失败', error);
     });
   }, [settings.wallpaper, frostValues.blur]);
 
@@ -2182,16 +2182,16 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const frostedWallpaper = settings.wallpaper === 'frosted';
   const appStyle: CssVars = {
-    '--wall-blur': `${settings.backgroundBlur}px`,
-    // 透明磨砂使用独立参数：雾面浓度 0–100，深色暗角随桌面清晰度降低而减轻。
-    '--wall-frost': frostedWallpaper
-      ? (frostValues.opacity / 100).toFixed(3)
-      : `${Math.min(1, Math.max(0, settings.backgroundBlur / 18)).toFixed(3)}`,
-    '--wall-shade': frostedWallpaper
-      ? (0.35 + (1 - frostValues.clarity / 100) * 0.35).toFixed(3)
-      : '1',
-    // 磨砂颗粒/霜纹强度独立于雾面亮度，避免调整“浓度”时只是在改明暗。
-    '--wall-texture': frostedWallpaper ? (frostValues.texture / 100).toFixed(3) : '0.000',
+    // 同一套真实模糊/颗粒/亮度/透出参数适用于透明磨砂与其余 CSS 壁纸。
+    '--wall-blur': `${frostValues.blur}px`,
+    '--wall-frost': (frostValues.opacity / 100).toFixed(3),
+    '--wall-shade': (0.35 + (1 - frostValues.clarity / 100) * 0.35).toFixed(3),
+    // 磨砂颗粒/霜纹强度独立于雾面亮度，避免调整亮度时把纹理一起冲淡。
+    '--wall-texture': (frostValues.texture / 100).toFixed(3),
+    // 非透明磨砂壁纸也支持“桌面透出”：仅让 backdrop 部分透明，原生层继续提供真实模糊。
+    '--wall-show': frostedWallpaper
+      ? '1.000'
+      : (1 - (frostValues.clarity / 100) * 0.55).toFixed(3),
     '--side-pad': `${layout.sidePad}px`,
   };
   const modifier = modifierKeyLabel(platform);

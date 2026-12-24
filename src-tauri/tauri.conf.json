@@ -22,6 +22,7 @@
         "resizable": false,
         "decorations": false,
         "dragDropEnabled": false,
+        "acceptFirstMouse": true,
         "visible": true,
         "transparent": true
       }

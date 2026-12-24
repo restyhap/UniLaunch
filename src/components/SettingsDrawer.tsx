@@ -262,9 +262,6 @@ export function SettingsDrawer({
   const hiddenApps = apps.filter((app) => settings.hidden.includes(app.id));
   const renamedCount = Object.keys(settings.renamed).length;
   const mod = modifierKeyLabel(platform);
-  const rangeStyle: RangeStyle = {
-    '--range-fill': `${Math.round((settings.backgroundBlur / 36) * 100)}%`,
-  };
   const frostValues = effectiveFrostValues(settings);
   const frostOpacityStyle: RangeStyle = { '--range-fill': `${frostValues.opacity}%` };
   const frostClarityStyle: RangeStyle = { '--range-fill': `${frostValues.clarity}%` };
@@ -370,8 +367,7 @@ export function SettingsDrawer({
               </div>
             </div>
 
-            {settings.wallpaper === 'frosted' ? (
-              <div className="frost-panel">
+            <div className="frost-panel">
                 <div className="frost-panel-head">
                   <span className="frost-panel-title">{t('frostTitle')}</span>
                   <span className="setting-hint">
@@ -517,33 +513,6 @@ export function SettingsDrawer({
                   </div>
                 </div>
               </div>
-            ) : null}
-
-            <div className="setting-item">
-              <div className="setting-meta">
-                <span className="setting-name">{t('blur')}</span>
-                <span className="setting-hint">{t('blurHint')}</span>
-              </div>
-              <div className="range-row">
-                <input
-                  type="range"
-                  className="range"
-                  min={0}
-                  max={36}
-                  step={1}
-                  value={settings.backgroundBlur}
-                  style={rangeStyle}
-                  aria-label={t('blurAria')}
-                  onChange={(event) =>
-                    onChange((previous) => ({
-                      ...previous,
-                      backgroundBlur: Number(event.target.value),
-                    }))
-                  }
-                />
-                <span className="range-value">{settings.backgroundBlur}px</span>
-              </div>
-            </div>
 
             <div className="setting-item">
               <div className="setting-meta">

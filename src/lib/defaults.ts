@@ -16,10 +16,10 @@ export const THEME_OPTIONS: readonly { value: ThemeMode; labelKey: MessageKey }[
 ];
 
 export const WALLPAPER_OPTIONS: readonly { value: WallpaperId; labelKey: MessageKey }[] = [
+  { value: 'frosted', labelKey: 'wp.frosted' },
   { value: 'aurora', labelKey: 'wp.aurora' },
   { value: 'dawn', labelKey: 'wp.dawn' },
   { value: 'dusk', labelKey: 'wp.dusk' },
-  { value: 'frosted', labelKey: 'wp.frosted' },
 ];
 
 export const ICON_SIZE_OPTIONS: readonly { value: IconSize; labelKey: MessageKey }[] = [
@@ -65,7 +65,7 @@ export const CATEGORY_ORDER: readonly Category[] = [
 ];
 
 export const THEMES: readonly ThemeMode[] = ['system', 'light', 'dark'];
-export const WALLPAPERS: readonly WallpaperId[] = ['aurora', 'dawn', 'dusk', 'frosted'];
+export const WALLPAPERS: readonly WallpaperId[] = ['frosted', 'aurora', 'dawn', 'dusk'];
 export const ICON_SIZES: readonly IconSize[] = ['sm', 'md', 'lg'];
 export const GROUPING_MODES: readonly GroupingMode[] = ['classic', 'category', 'flat'];
 export const SORT_MODES: readonly SortMode[] = ['default', 'name', 'recent', 'frequency', 'custom'];
@@ -75,13 +75,14 @@ export const SETTINGS_STORAGE_VERSION = 2 as const;
 export const DEFAULT_SETTINGS: Settings = {
   language: 'zh-CN',
   theme: 'system',
-  wallpaper: 'aurora',
-  frostAuto: true,
-  frostOpacity: 25,
-  frostClarity: 55,
-  frostBlur: 22,
-  frostTexture: 43,
-  backgroundBlur: 16,
+  wallpaper: 'frosted',
+  // 默认使用用户当前调校的透明磨砂参数（2026-12-24）。
+  frostAuto: false,
+  frostOpacity: 60,
+  frostClarity: 20,
+  frostBlur: 30,
+  frostTexture: 20,
+  backgroundBlur: 15,
   iconSize: 'md',
   showLabels: true,
   columns: 'auto',

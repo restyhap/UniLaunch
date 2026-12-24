@@ -150,10 +150,6 @@ select:focus-visible {
   transform: none;
 }
 
-[data-wp="frosted"] .wallpaper-shade {
-  background: radial-gradient(120% 95% at 50% 42%, rgba(7, 11, 28, 0.06) 0%, rgba(7, 11, 28, 0.2) 60%, rgba(5, 8, 22, 0.42) 100%),
-    linear-gradient(180deg, rgba(5, 9, 24, 0.3) 0%, rgba(5, 9, 24, 0.12) 24%, rgba(5, 9, 24, 0.12) 72%, rgba(5, 9, 24, 0.34) 100%);
-}
 
 /* --------------------------------------------------------------------------
    主题令牌
@@ -303,65 +299,46 @@ select:focus-visible {
 
 .wallpaper {
   position: absolute;
-  inset: -56px;
+  inset: -80px;
   background-color: var(--wp-base, #1b2c74);
   background-image: var(--wp-bg);
   background-size: cover;
-  filter: blur(var(--wall-blur, 16px));
+  filter: blur(var(--wall-blur, 30px));
   transform: scale(1.04);
 }
 
-/* 磨砂玻璃背景：在已模糊壁纸上叠加冷白雾面、柔和高光与云絮状霜纹，
-   全屏不使用额外 backdrop-filter/filter，避免拖拽与翻页时增加合成开销。 */
+/* 非透明磨砂壁纸也支持“桌面透出”：让 backdrop 按参数部分透明，
+   原生 NSVisualEffectView 继续在背后按 --wall-blur 的真实半径模糊。 */
+.app:not([data-wp="frosted"]) .backdrop {
+  opacity: var(--wall-show, 1);
+  transition: opacity 140ms ease;
+}
+
+/* 所有壁纸共用的分层磨砂：雾面亮度（::after）、霜纹（::before）与细颗粒
+   各自独立，父层 opacity 固定为 1，避免调亮度时把纹理一起冲淡。 */
 .wallpaper-frost {
   position: absolute;
   inset: 0;
-  opacity: var(--wall-frost, 0.89);
-  background:
-    radial-gradient(90% 68% at 16% 8%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 38%, transparent 68%),
-    radial-gradient(72% 58% at 86% 18%, rgba(190, 218, 255, 0.15) 0%, transparent 66%),
-    radial-gradient(100% 80% at 52% 100%, rgba(6, 10, 28, 0.26) 0%, transparent 72%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 44%, rgba(10, 16, 38, 0.12) 100%);
-  transition: opacity 180ms ease;
+  opacity: 1;
+  background: none;
 }
 
 .wallpaper-frost::before {
   content: "";
   position: absolute;
   inset: -8%;
-  opacity: 0.2;
+  opacity: calc(var(--wall-texture, 0.2) * 0.55);
   mix-blend-mode: soft-light;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='frost'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.025 .045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23frost)'/%3E%3C/svg%3E");
   background-size: 520px 520px;
-}
-
-.wallpaper-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.055;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
-
-/* 透明磨砂：把“雾面亮度”“霜纹/颗粒纹理”拆成独立图层，避免只改父层 opacity 时
-   纹理强度被亮度连带缩放（观感上只剩明暗变化）。 */
-.app[data-wp="frosted"] .wallpaper-frost {
-  opacity: 1;
-  background: none;
-  transition: none;
-}
-
-.app[data-wp="frosted"] .wallpaper-frost::before {
-  opacity: calc(var(--wall-texture, 0.43) * 0.55);
   transition: opacity 140ms ease;
 }
 
-.app[data-wp="frosted"] .wallpaper-frost::after {
+.wallpaper-frost::after {
   content: "";
   position: absolute;
   inset: 0;
-  opacity: var(--wall-frost, 0.25);
+  opacity: var(--wall-frost, 0.6);
   background:
     radial-gradient(90% 68% at 16% 8%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 38%, transparent 68%),
     radial-gradient(72% 58% at 86% 18%, rgba(190, 218, 255, 0.15) 0%, transparent 66%),
@@ -370,8 +347,13 @@ select:focus-visible {
   transition: opacity 140ms ease;
 }
 
-.app[data-wp="frosted"] .wallpaper-grain {
-  opacity: calc(var(--wall-texture, 0.43) * 0.2);
+.wallpaper-grain {
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--wall-texture, 0.2) * 0.2);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
   transition: opacity 140ms ease;
 }
 

@@ -195,15 +195,17 @@ async function main() {
     ok((await page.locator('.page-dot').count()) === 2, '57 个示例应用在 8×6 下应分 2 页');
     const frost = await page.locator('.wallpaper-frost').evaluate((node) => {
       const style = getComputedStyle(node);
+      const grain = document.querySelector('.wallpaper-grain');
       return {
         opacity: Number.parseFloat(style.opacity),
-        hasGradient: style.backgroundImage.includes('radial-gradient'),
+        hasMist: getComputedStyle(node, '::after').backgroundImage.includes('radial-gradient'),
         hasFrostTexture: getComputedStyle(node, '::before').backgroundImage.includes('data:image/svg+xml'),
+        grainOpacity: grain ? Number.parseFloat(getComputedStyle(grain).opacity) : 0,
       };
     });
     ok(
-      frost.opacity > 0.7 && frost.hasGradient && frost.hasFrostTexture,
-      `背景应包含磨砂渐层与霜纹质感（${JSON.stringify(frost)}）`,
+      frost.opacity === 1 && frost.hasMist && frost.hasFrostTexture && frost.grainOpacity > 0,
+      `默认透明磨砂应包含独立雾面亮度层与霜纹/颗粒质感（${JSON.stringify(frost)}）`,
     );
     const firstFrame = await page.evaluate(() => {
       const app = document.querySelector('.app');
@@ -883,9 +885,10 @@ async function main() {
     const wallpaperLabels = await drawer.locator('.wp-option').allTextContents();
     ok(
       wallpaperLabels.length === 4 &&
+        wallpaperLabels[0] === '透明磨砂' &&
         wallpaperLabels.includes('透明磨砂') &&
         !wallpaperLabels.includes('石墨'),
-      '壁纸应移除石墨并替换为透明磨砂',
+      `透明磨砂应位于壁纸第一个选项，且不再包含石墨（${JSON.stringify(wallpaperLabels)}）`,
     );
     await drawer.locator('.wp-option').filter({ hasText: '透明磨砂' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'frosted');
@@ -906,20 +909,38 @@ async function main() {
     const frostOpacitySlider = frostPanel.locator('input[type="range"][aria-label="雾面亮度"]');
     const frostClaritySlider = frostPanel.locator('input[type="range"][aria-label="桌面透出"]');
     ok(
-      (await frostPanel.textContent())?.includes('自动参数：模糊 22px · 颗粒 43% · 亮度 25%') &&
-        (await frostAutoSwitch.getAttribute('aria-checked')) === 'true' &&
+      (await frostAutoSwitch.getAttribute('aria-checked')) === 'false' &&
+        !(await frostBlurSlider.isDisabled()) &&
+        !(await frostTextureSlider.isDisabled()) &&
+        !(await frostOpacitySlider.isDisabled()) &&
+        !(await frostClaritySlider.isDisabled()) &&
+        (await frostBlurSlider.inputValue()) === '30' &&
+        (await frostTextureSlider.inputValue()) === '20' &&
+        (await frostOpacitySlider.inputValue()) === '60' &&
+        (await frostClaritySlider.inputValue()) === '20',
+      '默认参数应为当前调校值：模糊 30px / 颗粒 20% / 亮度 60% / 透出 20%，并允许手动调整',
+    );
+    await frostAutoSwitch.click();
+    await waitForSettings(page, (s) => s.frostAuto === true, '开启透明磨砂自动调节');
+    const autoFrostReadback = await page.locator('.app').evaluate((node) => {
+      const style = node.style;
+      return {
+        frost: style.getPropertyValue('--wall-frost'),
+        texture: style.getPropertyValue('--wall-texture'),
+      };
+    });
+    ok(
+      (await frostPanel.textContent())?.includes('自动参数：模糊 21px · 颗粒 43% · 亮度 24%') &&
         (await frostBlurSlider.isDisabled()) &&
         (await frostTextureSlider.isDisabled()) &&
         (await frostOpacitySlider.isDisabled()) &&
-        (await frostClaritySlider.isDisabled()),
-      '选中透明磨砂时应显示真实模糊、磨砂颗粒、雾面亮度与桌面透出四项自动参数',
+        (await frostClaritySlider.isDisabled()) &&
+        autoFrostReadback.frost === '0.240' &&
+        autoFrostReadback.texture === '0.430',
+      `自动调节应按背景磨砂联动真实模糊、颗粒与雾面亮度（${JSON.stringify(autoFrostReadback)}）`,
     );
     await frostAutoSwitch.click();
-    await page.waitForFunction(
-      () =>
-        document.querySelector('.frost-panel button[role="switch"][aria-label="自动调节"]')?.getAttribute('aria-checked') ===
-        'false',
-    );
+    await waitForSettings(page, (s) => s.frostAuto === false, '关闭透明磨砂自动调节后保留当前参数');
     const setRange = async (locator, value) => {
       await locator.evaluate((element, next) => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -939,7 +960,7 @@ async function main() {
         s.frostTexture === 75 &&
         s.frostOpacity === 68 &&
         s.frostClarity === 82,
-      '透明磨砂四项手动参数写入设置',
+      '壁纸四项手动参数写入设置',
     );
     const manualFrostStyle = await page.locator('.app').evaluate((node) => {
       const style = node.style;
@@ -959,21 +980,54 @@ async function main() {
         manualFrostStyle.texture === '0.750' &&
         manualFrostStyle.frostOpacity === '1' &&
         manualFrostStyle.grainOpacity === '0.15',
-      `手动调节磨砂颗粒/亮度/透出应分别反映到纹理与亮度图层（${JSON.stringify(manualFrostStyle)}）`,
+      `手动调节模糊/颗粒/亮度/透出应分别反映到纹理与亮度图层（${JSON.stringify(manualFrostStyle)}）`,
     );
     await frostAutoSwitch.click();
-    await waitForSettings(page, (s) => s.frostAuto === true, '重新启用透明磨砂自动调节');
+    await waitForSettings(page, (s) => s.frostAuto === true, '重新启用壁纸自动调节');
     const autoFrostStyle = await page.locator('.app').evaluate((node) => ({
       frost: node.style.getPropertyValue('--wall-frost'),
       texture: node.style.getPropertyValue('--wall-texture'),
     }));
     ok(
-      autoFrostStyle.frost === '0.250' && autoFrostStyle.texture === '0.430',
-      `重新开启自动调节应恢复模糊联动的亮度与颗粒值（${JSON.stringify(autoFrostStyle)}）`,
+      autoFrostStyle.frost === '0.240' && autoFrostStyle.texture === '0.430',
+      `重新开启自动调节应恢复联动值（${JSON.stringify(autoFrostStyle)}）`,
     );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
-    ok(true, '切换壁纸应立即生效');
+    await frostPanel.waitFor();
+    await frostAutoSwitch.click();
+    await waitForSettings(
+      page,
+      (s) => s.wallpaper === 'dusk' && s.frostAuto === false,
+      '切换其他壁纸后保留相同质感设置项并可手动调整',
+    );
+    await setRange(frostBlurSlider, 12);
+    await setRange(frostTextureSlider, 35);
+    await waitForSettings(
+      page,
+      (s) => s.frostBlur === 12 && s.frostTexture === 35,
+      '其他壁纸同样写入真实模糊与颗粒设置',
+    );
+    const duskTune = await page.locator('.app').evaluate((node) => {
+      const style = node.style;
+      const backdrop = document.querySelector('.backdrop');
+      const wallpaper = document.querySelector('.wallpaper');
+      return {
+        blurVar: style.getPropertyValue('--wall-blur'),
+        textureVar: style.getPropertyValue('--wall-texture'),
+        showVar: style.getPropertyValue('--wall-show'),
+        backdropOpacity: backdrop ? getComputedStyle(backdrop).opacity : null,
+        filter: wallpaper ? getComputedStyle(wallpaper).filter : null,
+      };
+    });
+    ok(
+      duskTune.blurVar === '12px' &&
+        duskTune.textureVar === '0.350' &&
+        duskTune.showVar === '0.698' &&
+        duskTune.backdropOpacity === '0.698' &&
+        duskTune.filter?.includes('12px'),
+      `其他壁纸应使用相同的模糊/颗粒/亮度/桌面透出参数（${JSON.stringify(duskTune)}）`,
+    );
     await drawer.getByRole('button', { name: '深色', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-theme') === 'dark');
     ok(true, '切换深色主题应立即生效');

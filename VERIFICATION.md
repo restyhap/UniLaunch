@@ -34,7 +34,7 @@
 ```bash
 npm run typecheck        # tsc --noEmit → 0 error
 npx vitest run           # 9 files / 76 tests passed
-npm run test:e2e         # Playwright-core + Chrome headless → 112 项断言通过
+npm run test:e2e         # Playwright-core + Chrome headless → 113 项断言通过
 (cd src-tauri && cargo test)   # 42 passed; 0 failed
 npx tauri build          # release 构建 + 打包成功（0.3.0）
 hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg   # VALID
@@ -44,7 +44,7 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 
 - Vitest 76（9 files）：catalog、layout、pagination、settings、format、wheel、nativeWheel、i18n 与 frost（透明磨砂自动/手动/持久化）。
 - Rust 42：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1 + 原生滚轮相位桥 3 + 其他 3。
-- E2E 112：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
+- E2E 113：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
 
@@ -189,6 +189,14 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **纹理与亮度解耦**：新增 `frostBlur`（0–60px，默认自动 22）与 `frostTexture`（0–100，默认自动 43）；`frostOpacity` 改名“雾面亮度”（仅白雾明暗）、`frostClarity` 改名“桌面透出”。CSS 在透明磨砂下把 `.wallpaper-frost` 父透明度固定为 1，雾面渐变移到 `::after`（opacity=--wall-frost），霜纹 `::before` 与 `.wallpaper-grain` 由 `--wall-texture` 单独驱动，避免颗粒随亮度一起缩放。自动模式按“背景磨砂”滑块计算 blur/texture/opacity；手动模式四项独立可调，9 语言文案同步。
 - **真机实测**：真实构建中 `frostBlur=0` 时背后窗口文字清晰可辨；自动模式（22px + 43% 颗粒 + 25% 亮度）呈柔和霜面；设置面板四项滑杆/自动开关正常。浏览器 E2E 断言四项独立变量、父层 opacity=1 与颗粒层 opacity=0.15（纹理 75% 时）。
 - **验证**：`npm run typecheck` 0 error；Vitest **76/76**（frost 3 项：自动独立推导、手动四参数钳制、持久化合并）；Rust **42/42**；E2E **112/112**；`npx tauri build` 成功（DMG SHA-256 `3c88faabeb7ca1112287c03d757a0f47ae6b18dde81cb7cf3d6672c3de037ceb`），`hdiutil verify` VALID。
+
+### 4.2.15 默认参数、全壁纸质感面板与首次点击修复
+
+- **需求 1（当前参数为默认）**：以反馈时实际 `state.json` 的透明磨砂参数作为新默认：`frostAuto=false`、`frostBlur=30`、`frostTexture=20`、`frostOpacity=60`、`frostClarity=20`（同时 `backgroundBlur=15` 保留作自动模式内部基准），并默认 `wallpaper='frosted'`；`DEFAULT_SETTINGS`、`frost.test.ts` 同步。
+- **需求 2（透明磨砂第一、所有壁纸同项可调）**：`WALLPAPER_OPTIONS/WALLPAPERS` 将透明磨砂置于首位；`SettingsDrawer` 的质感参数面板不再限定 `wallpaper==='frosted'`，四套壁纸均显示“背景模糊 / 磨砂颗粒 / 雾面亮度 / 桌面透出”与“自动调节”开关；移除旧的单一“背景磨砂”滑块避免重复。`App` 对所有壁纸应用同一组 `--wall-blur/--wall-frost/--wall-shade/--wall-texture/--wall-show` 并把真实模糊/透出同步到原生层；CSS 将雾面渐变放入 `::after`、霜纹与细颗粒跟随 `--wall-texture`，`--wall-show` 让非透明磨砂壁纸也支持桌面透出，`.wallpaper` 偏移扩大到 `-80px` 以避免 60px 模糊出现边缘漏色。
+- **需求 3（首次点击应用未启动）**：根因是 Tauri/Wry 的 macOS WebView `acceptFirstMouse` 默认 `false`，当启动台窗口可见但未激活（如热键/手势后激活切换间隙或从其他应用切回）时，第一次点击只激活窗口而不进入 WebView。`src-tauri/tauri.conf.json` 主窗口设置 `"acceptFirstMouse": true`；Wry 的 `accept_first_mouse` 传入 `wry_web_view.rs` 的 `acceptsFirstMouse:` 返回 true。
+- **真机验证**：启动新构建后，激活 OpenChamber 让 UniLaunch 保持可见但处于非激活态，向计算器图块中心 (1838,187) 发送原生 CoreGraphics `CGEvent` 鼠标按下/抬起；`Calculator` 未运行 → 2.5s 内进程 92209 启动并成为前台，证明第一次真实点击即可启动（测试后已退出 Calculator/App Store）。此前 `System Events` 点击 App Store 也已成功。
+- **验证**：`npm run typecheck` 0 error；Vitest **76/76**；Rust **42/42**；E2E **113/113**（新增默认顺序/默认值/自动模式/非磨砂壁纸同面板与 `--wall-show`、CSS 模糊及独立纹理断言）；`npx tauri build` 成功（DMG SHA-256 `e9817dc79c5ef4bb529ff4d873661671f08c93d467851c9e714762bf028bbd23`，`hdiutil verify` VALID；DMG 内 `UniLaunch.app`、`Applications -> /Applications`、bundle id `com.unilaunch.desktop`、版本 0.3.0 均已回读；ad-hoc 签名，未公证）。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
