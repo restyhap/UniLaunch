@@ -75,9 +75,12 @@ const THIRD_PARTY_APPS: DemoSeed[] = [
  * 浏览器预览（`npm run dev` 非 Tauri 环境）使用的示例应用。
  * 只用于让 UI 可独立开发与截图；真实数据一律由 Rust 扫描得到。
  */
+const DEMO_ZH_NAMES: Record<string, string> = {"app-store": "App Store", "safari": "Safari浏览器", "mail": "邮件", "calendar": "日历", "reminders": "提醒事项", "notes": "备忘录", "messages": "信息", "maps": "地图", "photos": "照片", "music": "音乐", "podcasts": "播客", "tv": "TV", "preview": "预览", "contacts": "通讯录", "pages": "Pages文稿", "numbers": "Numbers表格", "keynote": "Keynote讲演", "freeform": "无边记", "terminal": "终端", "system-settings": "系统设置", "activity-monitor": "活动监视器", "disk-utility": "磁盘工具", "calculator": "计算器", "font-book": "字体册", "clock": "时钟"};
+
 export const DEMO_APPS: AppEntry[] = [...SYSTEM_APPS, ...THIRD_PARTY_APPS].map((seed) => ({
   id: `demo-${seed.slug}`,
   name: seed.name,
+  localizedNames: DEMO_ZH_NAMES[seed.slug] ? { 'zh-CN': DEMO_ZH_NAMES[seed.slug] } : undefined,
   path: `/Applications/${seed.name}.app`,
   bundleId: `com.demo.${seed.slug.replace(/-/g, '')}`,
   icon: null,

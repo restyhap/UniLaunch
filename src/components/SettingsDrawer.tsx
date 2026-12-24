@@ -11,6 +11,7 @@ import {
 } from '../lib/defaults';
 import { formatHotkey, modifierKeyLabel, platformLabel } from '../lib/format';
 import { LANGUAGE_OPTIONS } from '../lib/i18nCore';
+import { displayName } from '../lib/catalog';
 import { useI18n } from '../lib/i18n';
 import {
   ICON_PX,
@@ -764,7 +765,7 @@ export function SettingsDrawer({
                       <AppGlyph app={app} />
                     </span>
                     <span className="hidden-text">
-                      <span className="hidden-name">{settings.renamed[app.id] ?? app.name}</span>
+                      <span className="hidden-name">{displayName(app, settings)}</span>
                       <span className="hidden-path" title={app.path}>
                         {app.path}
                       </span>

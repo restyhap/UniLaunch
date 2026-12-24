@@ -32,6 +32,9 @@ pub enum Category {
 pub struct AppEntry {
     pub id: String,
     pub name: String,
+    /// 按 UniLaunch 语言代码索引的应用本地化显示名（来自 app bundle 的 loctable/lproj）。
+    #[serde(default)]
+    pub localized_names: HashMap<String, String>,
     pub path: String,
     pub bundle_id: Option<String>,
     pub icon: Option<String>,
@@ -152,6 +155,7 @@ mod tests {
             apps: vec![AppEntry {
                 id: "sys".to_string(),
                 name: "System App".to_string(),
+                localized_names: HashMap::new(),
                 path: "/System/Applications/System App.app".to_string(),
                 bundle_id: Some("com.apple.example".to_string()),
                 icon: None,

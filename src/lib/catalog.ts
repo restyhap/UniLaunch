@@ -57,6 +57,10 @@ export function displayName(app: AppEntry, settings: Settings): string {
   if (typeof custom === 'string' && custom.trim().length > 0) {
     return custom.trim();
   }
+  const localized = app.localizedNames?.[settings.language];
+  if (typeof localized === 'string' && localized.trim().length > 0) {
+    return localized.trim();
+  }
   return app.name;
 }
 
@@ -337,21 +341,33 @@ export function searchCatalog(view: CatalogView, settings: Settings, query: stri
   }
   const hits: SearchHit[] = [];
   const consider = (app: AppEntry, folderLabel: string | null): void => {
-    const name = displayName(app, settings);
-    const normalized = normalizeSearchText(name);
-    const index = normalized.indexOf(needle);
+    // 同时匹配当前语言显示名与 bundle 原始名称：中文界面里仍可用英文原名搜索。
+    const names = [displayName(app, settings), app.name];
+    let index = -1;
+    let score = 2;
+    for (const name of names) {
+      const normalized = normalizeSearchText(name);
+      const found = normalized.indexOf(needle);
+      if (found < 0) {
+        continue;
+      }
+      let candidateScore = 2;
+      if (found === 0) {
+        candidateScore = 0;
+      } else if (
+        normalized
+          .split(/[\s\-_./·]+/)
+          .some((word) => word.startsWith(needle))
+      ) {
+        candidateScore = 1;
+      }
+      if (index < 0 || candidateScore < score) {
+        index = found;
+        score = candidateScore;
+      }
+    }
     if (index < 0) {
       return;
-    }
-    let score = 2;
-    if (index === 0) {
-      score = 0;
-    } else if (
-      normalized
-        .split(/[\s\-_./·]+/)
-        .some((word) => word.startsWith(needle))
-    ) {
-      score = 1;
     }
     hits.push({ item: toAppItem(app, settings), folderLabel, score });
   };

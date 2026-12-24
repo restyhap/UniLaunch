@@ -197,8 +197,9 @@ async function main() {
     const cols = await grid.evaluate((node) => getComputedStyle(node).getPropertyValue('--cols').trim());
     ok(cols === '8', `网格 --cols 应为 8（实际 ${cols}）`);
     ok(
-      (await page.locator('.pages-slide.is-active .tile-label').first().textContent()) === 'Activity Monitor',
-      '全部平铺默认排序下首个应用应为 Activity Monitor',
+      (await page.locator('[data-tile-id="demo-activity-monitor"] .tile-label').textContent()) ===
+        '活动监视器',
+      '中文设置下系统应用名称应本地化为中文（Activity Monitor → 活动监视器）',
     );
     const alignment = await page.evaluate(() => {
       const layer = document.querySelector('.pages-slide.is-active');
@@ -567,18 +568,44 @@ async function main() {
     await page.waitForFunction(() => document.activeElement?.classList.contains('search-input'));
     checks += 1;
     await page.keyboard.press('ArrowDown');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
+    await page.waitForFunction(() => document.activeElement?.classList.contains('tile'));
+    const firstKeyboardId = await page.evaluate(
+      () => document.activeElement?.getAttribute('data-tile-id') ?? '',
+    );
+    const firstKeyboardLabel = await page.evaluate(
+      () => document.activeElement?.getAttribute('title') ?? '',
+    );
+    if (!firstKeyboardId) {
+      throw new Error('搜索框按 ↓ 后未聚焦应用');
+    }
     ok(true, '搜索框按 ↓ 应聚焦第一个应用');
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
-    ok(true, '→ 应移动到下一个应用');
+    await page.waitForFunction(
+      (previous) =>
+        document.activeElement?.classList.contains('tile') &&
+        document.activeElement?.getAttribute('data-tile-id') !== previous,
+      firstKeyboardId,
+    );
+    const secondKeyboardId = await page.evaluate(
+      () => document.activeElement?.getAttribute('data-tile-id') ?? '',
+    );
+    const secondKeyboardLabel = await page.evaluate(
+      () => document.activeElement?.getAttribute('title') ?? '',
+    );
+    ok(Boolean(secondKeyboardId) && secondKeyboardId !== firstKeyboardId, '→ 应移动到下一个应用');
     await page.keyboard.press('ArrowLeft');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
+    await page.waitForFunction(
+      (expected) => document.activeElement?.getAttribute('data-tile-id') === expected,
+      firstKeyboardId,
+    );
     checks += 1;
     await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-app-store');
+    await page.waitForFunction(
+      (expected) => document.activeElement?.getAttribute('data-tile-id') === expected,
+      secondKeyboardId,
+    );
     await page.keyboard.press('Enter');
-    await page.locator('.toast').filter({ hasText: '已启动「App Store」' }).waitFor();
+    await page.locator('.toast').filter({ hasText: `已启动「${secondKeyboardLabel || firstKeyboardLabel}」` }).waitFor();
     checks += 1;
     await page.keyboard.press('PageDown');
     await page.waitForFunction(
@@ -613,7 +640,10 @@ async function main() {
     );
     ok(true, 'PageDown 应翻到第 2 页并聚焦首个应用');
     await page.keyboard.press('PageUp');
-    await page.waitForFunction(() => document.activeElement?.getAttribute('data-tile-id') === 'demo-activity-monitor');
+    await page.waitForFunction(
+      (expected) => document.activeElement?.getAttribute('data-tile-id') === expected,
+      firstKeyboardId,
+    );
     ok(true, 'PageUp 应翻回第 1 页并还原焦点');
 
     // ------------------------------------------------------------------
@@ -1172,8 +1202,10 @@ async function main() {
     );
     ok(
       (await page.locator('.search-input').getAttribute('placeholder')) === 'Search apps' &&
-        (await settingsDrawer.textContent())?.includes('Language'),
-      '切换到英语后设置标题、语言选项与主界面搜索框应即时变为英文',
+        (await settingsDrawer.textContent())?.includes('Language') &&
+        (await page.locator('[data-tile-id="demo-activity-monitor"] .tile-label').textContent()) ===
+          'Activity Monitor',
+      '切换到英语后设置、搜索框与应用名称（Activity Monitor）应即时变为英文',
     );
     await waitForSettings(page, (s) => s.language === 'en', '语言选择写入设置');
     await languageSelect.selectOption('de');
@@ -1189,8 +1221,10 @@ async function main() {
       () => document.querySelector('#settings-drawer-title')?.textContent?.trim() === '设置',
     );
     ok(
-      (await page.locator('.search-input').getAttribute('placeholder')) === '搜索应用',
-      '切回简体中文后界面内容即时恢复中文',
+      (await page.locator('.search-input').getAttribute('placeholder')) === '搜索应用' &&
+        (await page.locator('[data-tile-id="demo-activity-monitor"] .tile-label').textContent()) ===
+          '活动监视器',
+      '切回简体中文后界面与应用名称即时恢复中文',
     );
     await page.keyboard.press('Escape');
 

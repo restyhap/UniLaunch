@@ -1,4 +1,5 @@
 use super::category::from_windows_name;
+use std::collections::HashMap;
 use super::model::{make_id, now_millis, AppEntry, Catalog};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -43,6 +44,7 @@ pub fn scan(_cache_root: &Path) -> Result<Catalog, String> {
         apps.push(AppEntry {
             id: id.clone(),
             name: name.clone(),
+            localized_names: HashMap::new(),
             path: path_string,
             bundle_id: None,
             icon: None,

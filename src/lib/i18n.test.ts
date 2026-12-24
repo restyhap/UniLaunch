@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LANGUAGE_CODES, LANGUAGE_OPTIONS, translate } from './i18nCore';
 import { mergeSettings } from './settings';
 import { DEFAULT_SETTINGS } from './defaults';
-import { buildCatalogView, suggestFolderName } from './catalog';
+import { buildCatalogView, displayName, searchCatalog, suggestFolderName } from './catalog';
 import type { AppEntry } from './types';
 
 const SAMPLE_APP: AppEntry = {
@@ -56,5 +56,22 @@ describe('i18n infrastructure', () => {
       { ...DEFAULT_SETTINGS, language: 'en', grouping: 'category' },
     );
     expect(two.items.some((item) => item.kind === 'folder' && item.name === 'Developer Tools')).toBe(true);
+  });
+
+  it('localizes app names from bundle localizedNames and keeps original-name search/rename priority', () => {
+    const app: AppEntry = {
+      ...SAMPLE_APP,
+      localizedNames: { 'zh-CN': '代码编辑器', de: 'Code-Editor' },
+    };
+    const zh = { ...DEFAULT_SETTINGS, language: 'zh-CN' as const };
+    const de = { ...DEFAULT_SETTINGS, language: 'de' as const };
+    const en = { ...DEFAULT_SETTINGS, language: 'en' as const };
+    expect(displayName(app, zh)).toBe('代码编辑器');
+    expect(displayName(app, de)).toBe('Code-Editor');
+    expect(displayName(app, en)).toBe('Visual Studio Code');
+    expect(displayName(app, { ...zh, renamed: { [app.id]: '我的编辑器' } })).toBe('我的编辑器');
+    const viewZh = buildCatalogView([app], zh);
+    expect(searchCatalog(viewZh, zh, '代码').length).toBe(1);
+    expect(searchCatalog(viewZh, zh, 'visual studio').length).toBe(1);
   });
 });

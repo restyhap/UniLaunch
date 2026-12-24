@@ -177,6 +177,110 @@ fn collect_bundles(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// UniLaunch 的 9 种语言 → macOS 本地化目录/locatable 键的候选顺序。
+const LANGUAGE_LOCALES: &[(&str, &[&str])] = &[
+    ("zh-CN", &["zh_CN", "zh-Hans", "zh_Hans", "zh_Hans_CN", "zh"]),
+    ("en", &["en", "en_US", "en_GB", "en_AU", "en_CA", "Base"]),
+    ("de", &["de", "de_DE"]),
+    ("fr", &["fr", "fr_FR"]),
+    ("es", &["es", "es_ES"]),
+    ("it", &["it", "it_IT"]),
+    ("ko", &["ko", "ko_KR"]),
+    ("ru", &["ru", "ru_RU"]),
+    ("pt-BR", &["pt_BR", "pt-BR", "pt"]),
+];
+
+fn preferred_name_from_dict(dict: &plist::Dictionary) -> Option<String> {
+    for key in ["CFBundleDisplayName", "CFBundleName"] {
+        if let Some(name) = dict.get(key).and_then(|value| value.as_string()) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn read_strings_dict(path: &Path) -> Option<plist::Dictionary> {
+    if !path.is_file() {
+        return None;
+    }
+    if let Ok(value) = Value::from_file(path) {
+        if let Some(dict) = value.as_dictionary() {
+            return Some(dict.clone());
+        }
+    }
+    // 老式 Old-Style plist 的 .strings 用系统 plutil 转成 XML 再解析。
+    let output = Command::new("/usr/bin/plutil")
+        .args(["-convert", "xml1", "-o", "-"])
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = Value::from_reader_xml(std::io::Cursor::new(output.stdout)).ok()?;
+    value.as_dictionary().cloned()
+}
+
+/// 读取 app bundle 的本地化名称：新系统用 Resources/InfoPlist.loctable（locale → 字典），
+/// 旧式/部分第三方应用用 Resource/<locale>.lproj/InfoPlist.strings。
+fn read_localized_names(resources: &Path) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+
+    if let Ok(value) = Value::from_file(resources.join("InfoPlist.loctable")) {
+        if let Some(table) = value.as_dictionary() {
+            for (code, candidates) in LANGUAGE_LOCALES {
+                for candidate in *candidates {
+                    if let Some(name) = table
+                        .get(*candidate)
+                        .and_then(|value| value.as_dictionary())
+                        .and_then(preferred_name_from_dict)
+                    {
+                        names.insert((*code).to_string(), name);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if names.len() < LANGUAGE_LOCALES.len() {
+        let mut lproj_dirs: HashMap<String, PathBuf> = HashMap::new();
+        if let Ok(entries) = fs::read_dir(resources) {
+            for entry in entries.flatten() {
+                let file_name = entry.file_name();
+                let Some(file_name) = file_name.to_str() else {
+                    continue;
+                };
+                let Some(stem) = file_name.strip_suffix(".lproj") else {
+                    continue;
+                };
+                lproj_dirs.insert(stem.to_ascii_lowercase(), entry.path());
+            }
+        }
+        for (code, candidates) in LANGUAGE_LOCALES {
+            if names.contains_key(*code) {
+                continue;
+            }
+            for candidate in *candidates {
+                let Some(dir) = lproj_dirs.get(&candidate.to_ascii_lowercase()) else {
+                    continue;
+                };
+                if let Some(name) = read_strings_dict(&dir.join("InfoPlist.strings"))
+                    .as_ref()
+                    .and_then(preferred_name_from_dict)
+                {
+                    names.insert((*code).to_string(), name);
+                    break;
+                }
+            }
+        }
+    }
+    names
+}
+
 fn read_bundle(bundle: &Path) -> Option<PendingApp> {
     let info_path = bundle.join("Contents/Info.plist");
     let info = Value::from_file(&info_path).ok()?;
@@ -203,6 +307,7 @@ fn read_bundle(bundle: &Path) -> Option<PendingApp> {
         .unwrap_or(stem);
 
     let resources = bundle.join("Contents/Resources");
+    let localized_names = read_localized_names(&resources);
     let icon_source = resolve_icon_source(dict, &resources, &name);
 
     let path_string = bundle.to_string_lossy().to_string();
@@ -230,6 +335,7 @@ fn read_bundle(bundle: &Path) -> Option<PendingApp> {
         entry: AppEntry {
             id,
             name,
+            localized_names,
             path: path_string,
             bundle_id,
             icon: None,
@@ -490,5 +596,38 @@ mod tests {
         assert!(!png_is_blank(&path));
 
         let _ = fs::remove_file(&path);
+    }
+}
+
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+
+    #[test]
+    fn parses_loctable_names_for_supported_languages() {
+        let resources = Path::new("/System/Applications/Calculator.app/Contents/Resources");
+        if !resources.exists() {
+            return;
+        }
+        let names = read_localized_names(resources);
+        assert_eq!(names.get("zh-CN").map(String::as_str), Some("计算器"));
+        assert_eq!(names.get("de").map(String::as_str), Some("Rechner"));
+        assert_eq!(names.get("fr").map(String::as_str), Some("Calculatrice"));
+        assert!(names.contains_key("en"));
+    }
+
+    #[test]
+    fn parses_lproj_strings_names() {
+        let resources = Path::new("/Applications/Safari.app/Contents/Resources");
+        if !resources.exists() {
+            return;
+        }
+        let names = read_localized_names(resources);
+        assert!(names
+            .get("zh-CN")
+            .map(|name| name.contains("Safari"))
+            .unwrap_or(false));
+        assert!(names.contains_key("de"));
     }
 }

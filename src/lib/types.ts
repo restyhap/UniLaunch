@@ -10,6 +10,8 @@ export type Category =
 export interface AppEntry {
   id: string;
   name: string;
+  /** 按 UniLaunch 语言代码索引的 app bundle 本地化名称（macOS: loctable / lproj）。 */
+  localizedNames?: Record<string, string>;
   path: string;
   bundleId: string | null;
   icon: string | null;

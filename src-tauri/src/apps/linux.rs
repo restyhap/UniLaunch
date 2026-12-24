@@ -1,5 +1,6 @@
 use super::category::from_linux;
 use super::desktop_entry::parse_desktop_entry;
+use std::collections::HashMap;
 use super::model::{make_id, now_millis, AppEntry, Catalog};
 use base64::Engine;
 use std::collections::{HashMap, HashSet};
@@ -38,6 +39,7 @@ pub fn scan(_cache_root: &Path) -> Result<Catalog, String> {
             apps.push(AppEntry {
                 id: id.clone(),
                 name: entry.name.clone(),
+                localized_names: HashMap::new(),
                 path: path_string,
                 bundle_id: Some(desktop_id.clone()),
                 icon,
