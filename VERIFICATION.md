@@ -222,6 +222,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **校正**：用户最终确认默认值为背景模糊 20px、磨砂颗粒 30%、**雾面亮度 50%**、桌面透出 20%；`DEFAULT_SETTINGS.frostOpacity` 与 `autoFrostValues` 固定预设的 opacity 同步由 51 改为 50，E2E 默认值/自动文案/`--wall-frost=0.500` 及文档同步。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**；`npx tauri build` 成功；DMG `UniLaunch_0.3.4_aarch64.dmg`（3,104,414 bytes，SHA-256 `af64e0d8f293a025ca3e03f07aee5bcfadcd9fe3bb6f8ff2b734509d5a50b7bd`），`hdiutil verify` VALID；版本升至 **0.3.4**。
 
+### 4.2.20 默认磨砂质感优化为“似显非显”（0.3.5）
+
+- **分析**：0.3.4 的默认 20px / 30% / 50% / 20% 在深色桌面/深色主题下仍可辨认背景窗口文字，原因是 20px 模糊半径偏小且 `桌面透出 20%` 对应原生毛玻璃 alpha=0.84（约 16% 原始桌面高对比透过）。用户目标是“桌面应用朦胧显示、似显非显”。
+- **优化值**：真实模糊半径由 20→**30px**，磨砂颗粒 30→**34%**，雾面亮度 50→**55%**，桌面透出 20→**14%**（原生 alpha 0.888，原始清晰桌面透过约 11%，暗角略增强）。同时 `DEFAULT_SETTINGS` 与固定自动预设 `autoFrostValues` 同步为 `30 / 34 / 55 / 14`，自动/手动默认一致。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**（默认滑块、自动预设、`--wall-frost=0.550`、`--wall-texture=0.340`、暮色 `--wall-show=0.923` 断言）；`npx tauri build` 成功；DMG `UniLaunch_0.3.5_aarch64.dmg`（3,104,149 bytes，SHA-256 `1b95f2f50aee4006ca8d672164927e8e73f9d82245819cb171167bab35ca0c3d`），`hdiutil verify` VALID；版本升至 **0.3.5**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

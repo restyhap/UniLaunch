@@ -21,8 +21,8 @@ function clampBlur(value: number): number {
  */
 export function autoFrostValues(_backgroundBlur: number): FrostValues {
   // 自动调节锁定为用户确认的默认质感预设；旧状态里的隐藏 backgroundBlur
-  // 不再影响默认显示，确保自动/手动默认都精确是 20px / 30% / 50% / 20%。
-  return { opacity: 50, clarity: 20, blur: 20, texture: 30 };
+  // 不再影响默认显示，确保自动/手动默认都精确是 30px / 34% / 55% / 14%。
+  return { opacity: 55, clarity: 14, blur: 30, texture: 34 };
 }
 
 export function effectiveFrostValues(

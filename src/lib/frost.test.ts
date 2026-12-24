@@ -5,7 +5,7 @@ import { mergeSettings } from './settings';
 
 describe('frosted wallpaper parameters', () => {
   it('locks automatic values to the confirmed screenshot preset so default look never drifts', () => {
-    const confirmed = { opacity: 50, clarity: 20, blur: 20, texture: 30 };
+    const confirmed = { opacity: 55, clarity: 14, blur: 30, texture: 34 };
     expect(autoFrostValues(0)).toEqual(confirmed);
     expect(autoFrostValues(15)).toEqual(confirmed);
     expect(autoFrostValues(36)).toEqual(confirmed);
@@ -54,9 +54,9 @@ describe('frosted wallpaper parameters', () => {
     expect(merged.frostBlur).toBe(60);
     expect(merged.frostTexture).toBe(0);
     expect(mergeSettings({}).frostAuto).toBe(false);
-    expect(mergeSettings({}).frostBlur).toBe(20);
-    expect(mergeSettings({}).frostTexture).toBe(30);
-    expect(mergeSettings({}).frostOpacity).toBe(50);
-    expect(mergeSettings({}).frostClarity).toBe(20);
+    expect(mergeSettings({}).frostBlur).toBe(30);
+    expect(mergeSettings({}).frostTexture).toBe(34);
+    expect(mergeSettings({}).frostOpacity).toBe(55);
+    expect(mergeSettings({}).frostClarity).toBe(14);
   });
 });
