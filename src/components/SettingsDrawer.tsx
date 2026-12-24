@@ -268,6 +268,10 @@ export function SettingsDrawer({
   const frostValues = effectiveFrostValues(settings);
   const frostOpacityStyle: RangeStyle = { '--range-fill': `${frostValues.opacity}%` };
   const frostClarityStyle: RangeStyle = { '--range-fill': `${frostValues.clarity}%` };
+  const frostBlurStyle: RangeStyle = {
+    '--range-fill': `${Math.round((frostValues.blur / 60) * 100)}%`,
+  };
+  const frostTextureStyle: RangeStyle = { '--range-fill': `${frostValues.texture}%` };
 
   return (
     <div className="drawer-layer">
@@ -373,8 +377,9 @@ export function SettingsDrawer({
                   <span className="setting-hint">
                     {settings.frostAuto
                       ? t('frostAutoValues', {
+                          blur: frostValues.blur,
+                          texture: frostValues.texture,
                           opacity: frostValues.opacity,
-                          clarity: frostValues.clarity,
                         })
                       : t('frostTitle')}
                   </span>
@@ -396,10 +401,66 @@ export function SettingsDrawer({
                           : {
                               frostOpacity: frostValues.opacity,
                               frostClarity: frostValues.clarity,
+                              frostBlur: frostValues.blur,
+                              frostTexture: frostValues.texture,
                             }),
                       }))
                     }
                   />
+                </div>
+                <div className="setting-item">
+                  <div className="setting-meta">
+                    <span className="setting-name">{t('frostBlur')}</span>
+                    <span className="setting-hint">{t('frostBlurHint')}</span>
+                  </div>
+                  <div className="range-row">
+                    <input
+                      type="range"
+                      className="range"
+                      min={0}
+                      max={60}
+                      step={1}
+                      value={frostValues.blur}
+                      disabled={settings.frostAuto}
+                      style={frostBlurStyle}
+                      aria-label={t('frostBlur')}
+                      onChange={(event) =>
+                        onChange((previous) => ({
+                          ...previous,
+                          frostAuto: false,
+                          frostBlur: Number(event.target.value),
+                        }))
+                      }
+                    />
+                    <span className="range-value">{frostValues.blur}px</span>
+                  </div>
+                </div>
+                <div className="setting-item">
+                  <div className="setting-meta">
+                    <span className="setting-name">{t('frostTexture')}</span>
+                    <span className="setting-hint">{t('frostTextureHint')}</span>
+                  </div>
+                  <div className="range-row">
+                    <input
+                      type="range"
+                      className="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={frostValues.texture}
+                      disabled={settings.frostAuto}
+                      style={frostTextureStyle}
+                      aria-label={t('frostTexture')}
+                      onChange={(event) =>
+                        onChange((previous) => ({
+                          ...previous,
+                          frostAuto: false,
+                          frostTexture: Number(event.target.value),
+                        }))
+                      }
+                    />
+                    <span className="range-value">{frostValues.texture}%</span>
+                  </div>
                 </div>
                 <div className="setting-item">
                   <div className="setting-meta">

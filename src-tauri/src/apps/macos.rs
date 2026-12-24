@@ -205,6 +205,182 @@ fn preferred_name_from_dict(dict: &plist::Dictionary) -> Option<String> {
     None
 }
 
+/// 解码 .strings 文件文本：支持 UTF-8、带 BOM 或无 BOM 的 UTF-16（Apple 常用 UTF-16）。
+fn decode_strings_text(bytes: &[u8]) -> Option<String> {
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        return Some(String::from_utf16_lossy(&units));
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        return Some(String::from_utf16_lossy(&units));
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return Some(String::from_utf8_lossy(rest).into_owned());
+    }
+    if bytes.len() >= 4 && bytes.len() % 2 == 0 {
+        let sample = bytes.len().min(64);
+        let even_zero = bytes[..sample].iter().step_by(2).filter(|byte| **byte == 0).count();
+        let odd_zero = bytes[1..sample].iter().step_by(2).filter(|byte| **byte == 0).count();
+        if even_zero > sample / 8 || odd_zero > sample / 8 {
+            let little_endian = odd_zero > even_zero;
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|pair| {
+                    if little_endian {
+                        u16::from_le_bytes([pair[0], pair[1]])
+                    } else {
+                        u16::from_be_bytes([pair[0], pair[1]])
+                    }
+                })
+                .collect();
+            return Some(String::from_utf16_lossy(&units));
+        }
+    }
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
+fn skip_strings_space(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    loop {
+        while chars.peek().is_some_and(|ch| ch.is_whitespace()) {
+            chars.next();
+        }
+        if chars.peek() != Some(&'/') {
+            break;
+        }
+        let mut lookahead = chars.clone();
+        lookahead.next();
+        match lookahead.peek().copied() {
+            Some('/') => {
+                chars.next();
+                chars.next();
+                for ch in chars.by_ref() {
+                    if ch == '\n' {
+                        break;
+                    }
+                }
+            }
+            Some('*') => {
+                chars.next();
+                chars.next();
+                let mut previous = '\0';
+                for ch in chars.by_ref() {
+                    if previous == '*' && ch == '/' {
+                        break;
+                    }
+                    previous = ch;
+                }
+            }
+            _ => break,
+        }
+    }
+}
+
+fn read_strings_token(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<String> {
+    skip_strings_space(chars);
+    if chars.peek().copied() == Some('"') {
+        chars.next();
+        let mut out = String::new();
+        loop {
+            let ch = chars.next()?;
+            if ch == '"' {
+                return Some(out);
+            }
+            if ch != '\\' {
+                out.push(ch);
+                continue;
+            }
+            let escape = chars.next()?;
+            match escape {
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                'a' => out.push('\u{07}'),
+                'b' => out.push('\u{08}'),
+                'f' => out.push('\u{0C}'),
+                'v' => out.push('\u{0B}'),
+                'u' | 'U' => {
+                    let mut hex = String::new();
+                    for _ in 0..4 {
+                        hex.push(chars.next()?);
+                    }
+                    let value = u32::from_str_radix(&hex, 16).ok()?;
+                    out.push(char::from_u32(value)?);
+                }
+                '0'..='7' => {
+                    let mut octal = String::new();
+                    octal.push(escape);
+                    for _ in 0..2 {
+                        if chars.peek().is_some_and(|next| matches!(next, '0'..='7')) {
+                            octal.push(chars.next()?);
+                        } else {
+                            break;
+                        }
+                    }
+                    let value = u32::from_str_radix(&octal, 8).ok()?;
+                    out.push(char::from_u32(value)?);
+                }
+                other => out.push(other),
+            }
+        }
+    }
+    let mut out = String::new();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() || ch == '=' || ch == ';' {
+            break;
+        }
+        out.push(ch);
+        chars.next();
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// 直接解析老式 Old-Style `.strings`（`"key" = "value";`），避免每种语言都启动一次 plutil 子进程。
+fn parse_old_style_strings(text: &str) -> Option<plist::Dictionary> {
+    let mut chars = text.chars().peekable();
+    let mut dict = plist::Dictionary::new();
+    loop {
+        skip_strings_space(&mut chars);
+        match chars.peek().copied() {
+            None => break,
+            Some(';') => {
+                chars.next();
+                continue;
+            }
+            _ => {}
+        }
+        let key = read_strings_token(&mut chars)?;
+        skip_strings_space(&mut chars);
+        if chars.next()? != '=' {
+            return None;
+        }
+        skip_strings_space(&mut chars);
+        let value = read_strings_token(&mut chars)?;
+        skip_strings_space(&mut chars);
+        if chars.peek().copied() == Some(';') {
+            chars.next();
+        } else if chars.peek().is_some() {
+            return None;
+        }
+        dict.insert(key, Value::String(value));
+    }
+    if dict.is_empty() {
+        None
+    } else {
+        Some(dict)
+    }
+}
+
 fn read_strings_dict(path: &Path) -> Option<plist::Dictionary> {
     if !path.is_file() {
         return None;
@@ -214,7 +390,12 @@ fn read_strings_dict(path: &Path) -> Option<plist::Dictionary> {
             return Some(dict.clone());
         }
     }
-    // 老式 Old-Style plist 的 .strings 用系统 plutil 转成 XML 再解析。
+    if let Some(text) = fs::read(path).ok().and_then(|bytes| decode_strings_text(&bytes)) {
+        if let Some(dict) = parse_old_style_strings(&text) {
+            return Some(dict);
+        }
+    }
+    // 罕见编码/语法回退系统 plutil 转 XML 再解析。
     let output = Command::new("/usr/bin/plutil")
         .args(["-convert", "xml1", "-o", "-"])
         .arg(path)
@@ -506,21 +687,29 @@ fn png_is_blank(path: &Path) -> bool {
     }
 }
 
-fn cache_is_usable(dest: &Path, stamp: SystemTime) -> bool {
+const ICON_CACHE_REVISION: &str = "v3";
+
+fn cache_is_usable(dest: &Path, stamp: SystemTime, audit_png: bool) -> bool {
     let fresh = fs::metadata(dest)
         .ok()
         .and_then(|meta| meta.modified().ok())
         .map(|cached| cached >= stamp)
         .unwrap_or(false);
-    fresh && !png_is_blank(dest)
+    fresh && (!audit_png || !png_is_blank(dest))
 }
 
 fn generate_icons(dir: &Path, apps: &[PendingApp]) {
+    // 缓存版本首次升级时审计一次 PNG 是否空白；通过后写入版本标记，
+    // 后续扫描直接信任新鲜缓存，避免每次启动都解码 150+ 张 PNG（约 435ms）。
+    let revision_path = dir.join("_cache_revision");
+    let audit_png = fs::read_to_string(&revision_path)
+        .map(|revision| revision.trim() != ICON_CACHE_REVISION)
+        .unwrap_or(true);
     let mut icns_jobs = Vec::new();
     let mut workspace_jobs = Vec::new();
     for app in apps {
         let dest = dir.join(format!("{}.png", app.entry.id));
-        if cache_is_usable(&dest, app.stamp) {
+        if cache_is_usable(&dest, app.stamp, audit_png) {
             continue;
         }
         // 缓存过期，或旧版本缓存了全透明的占位图：删除后重新生成。
@@ -541,6 +730,7 @@ fn generate_icons(dir: &Path, apps: &[PendingApp]) {
         }
     }
     generate_workspace_icons(dir, workspace_jobs);
+    let _ = fs::write(&revision_path, ICON_CACHE_REVISION);
 }
 
 /// 返回转换失败/输出为空白图的 dest 列表。

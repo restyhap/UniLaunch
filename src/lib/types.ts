@@ -34,8 +34,14 @@ export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'frosted';
 /** 透明磨砂壁纸参数（0–100）。 */
 export interface FrostSettings {
   frostAuto: boolean;
+  /** 透明磨砂：雾面亮度（0–100，仅白雾明暗，不改变模糊/颗粒）。 */
   frostOpacity: number;
+  /** 透明磨砂：桌面透出（0–100，原生毛玻璃层 alpha 与暗角）。 */
   frostClarity: number;
+  /** 透明磨砂：真实背景高斯模糊半径（px，0–60）。 */
+  frostBlur: number;
+  /** 透明磨砂：磨砂颗粒与霜纹强度（0–100）。 */
+  frostTexture: number;
 }
 export type IconSize = 'sm' | 'md' | 'lg';
 export type SortMode = 'default' | 'name' | 'recent' | 'frequency' | 'custom';
@@ -60,8 +66,14 @@ export interface Settings {
   wallpaper: WallpaperId;
   /** 透明磨砂参数；仅 wallpaper==='frosted' 时显示并可调。 */
   frostAuto: boolean;
+  /** 雾面亮度（0–100，仅白雾明暗，不改变模糊/颗粒）。 */
   frostOpacity: number;
+  /** 桌面透出（0–100，原生毛玻璃层 alpha 与暗角）。 */
   frostClarity: number;
+  /** 真实背景高斯模糊半径（px，0–60）。 */
+  frostBlur: number;
+  /** 磨砂颗粒与霜纹强度（0–100）。 */
+  frostTexture: number;
   /** 背景磨砂模糊半径（px），0–36。 */
   backgroundBlur: number;
   iconSize: IconSize;

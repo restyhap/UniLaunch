@@ -279,14 +279,12 @@ select:focus-visible {
 }
 
 .app.is-revealing .topbar,
-.app.is-revealing .stage,
 .app.is-revealing .footer {
-  animation: launcher-chrome-in 210ms var(--ease-out) both;
+  animation: launcher-chrome-in 190ms var(--ease-out) both;
 }
 
-.app.is-revealing .stage {
-  animation-delay: 18ms;
-}
+/* 整窗淡入由原生 NSWindow 负责；首次显示不再让 .stage 整块做 transform/opacity 动画，
+   避免为含 80+ 图标的整页首次创建合成层造成掉帧。 */
 
 .app.is-leaving .topbar,
 .app.is-leaving .stage,
@@ -344,6 +342,37 @@ select:focus-visible {
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
   background-size: 180px 180px;
+}
+
+/* 透明磨砂：把“雾面亮度”“霜纹/颗粒纹理”拆成独立图层，避免只改父层 opacity 时
+   纹理强度被亮度连带缩放（观感上只剩明暗变化）。 */
+.app[data-wp="frosted"] .wallpaper-frost {
+  opacity: 1;
+  background: none;
+  transition: none;
+}
+
+.app[data-wp="frosted"] .wallpaper-frost::before {
+  opacity: calc(var(--wall-texture, 0.43) * 0.55);
+  transition: opacity 140ms ease;
+}
+
+.app[data-wp="frosted"] .wallpaper-frost::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: var(--wall-frost, 0.25);
+  background:
+    radial-gradient(90% 68% at 16% 8%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 38%, transparent 68%),
+    radial-gradient(72% 58% at 86% 18%, rgba(190, 218, 255, 0.15) 0%, transparent 66%),
+    radial-gradient(100% 80% at 52% 100%, rgba(6, 10, 28, 0.26) 0%, transparent 72%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 44%, rgba(10, 16, 38, 0.12) 100%);
+  transition: opacity 140ms ease;
+}
+
+.app[data-wp="frosted"] .wallpaper-grain {
+  opacity: calc(var(--wall-texture, 0.43) * 0.2);
+  transition: opacity 140ms ease;
 }
 
 .wallpaper-shade {

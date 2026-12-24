@@ -179,6 +179,12 @@ export function mergeSettings(raw: unknown): Settings {
   if (typeof source.frostClarity === 'number' && Number.isFinite(source.frostClarity)) {
     settings.frostClarity = Math.min(100, Math.max(0, Math.round(source.frostClarity)));
   }
+  if (typeof source.frostBlur === 'number' && Number.isFinite(source.frostBlur)) {
+    settings.frostBlur = Math.min(60, Math.max(0, Math.round(source.frostBlur)));
+  }
+  if (typeof source.frostTexture === 'number' && Number.isFinite(source.frostTexture)) {
+    settings.frostTexture = Math.min(100, Math.max(0, Math.round(source.frostTexture)));
+  }
   if (typeof source.showLabels === 'boolean') {
     settings.showLabels = source.showLabels;
   }

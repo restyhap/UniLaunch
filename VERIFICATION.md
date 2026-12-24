@@ -42,9 +42,9 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 
 测试构成：
 
-- Vitest 67：catalog 20、layout 17、pagination 5、settings 10、format 3、wheel 8（噪声惯性不连跳、反号抖动、反向新滑动、无长停顿连续两滑到第 3 页等）、nativeWheel 4（长单轮手指手势只翻一页、惯性忽略、新手势替代旧惯性才能翻下一页等）。
+- Vitest 76（9 files）：catalog、layout、pagination、settings、format、wheel、nativeWheel、i18n 与 frost（透明磨砂自动/手动/持久化）。
 - Rust 42：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1 + 原生滚轮相位桥 3 + 其他 3。
-- E2E 109：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
+- E2E 112：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
 
@@ -171,6 +171,24 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **原生清晰度**：`lib.rs` 把毛玻璃层与 WebView 放入独立容器（子视图顺序 `[NSVisualEffectView, WebView]`），新增 Tauri 命令 `set_frosted_clarity(clarity)` 按 `alpha = 1 - clarity / 100 * 0.8` 调整 `NSVisualEffectView.alphaValue`，在不影响前端文字/图标透明度的前提下让背后的窗口与文件轮廓可调；`api.ts` 暴露 `setFrostedClarity`，`App` 在透明磨砂模式下随有效清晰度同步。
 - **真机实测**：运行新打包 `UniLaunch.app` 后，透明磨砂截图中可清晰看到背后窗口/文字轮廓；参数面板显示“自动参数：磨砂浓度 30% · 清晰度 55%”，滑杆与开关在自动/手动间正常切换。
 - **验证**：`npm run typecheck` 0 error；Vitest **76/76**（新增 `frost.test.ts` 3 项：自动联动、手动钳制、持久化合并）；Rust **42/42**；E2E **112/112**（新增透明磨砂面板默认自动/禁用态、关闭自动调 68%/82% 即时反映到 CSS 变量并持久化、重开自动恢复 30% 断言）；`npx tauri build` 成功（DMG SHA-256 `944b34f788466199ff00eb8355a8581bc25f6b980d63ab4dc1608100b9c28710`），`hdiutil verify` VALID。
+
+### 4.2.13 首次显示界面卡顿修复
+
+- **复现与测量**：临时性能探针（验证后已全部移除）显示首次呼出时 `window-focus` 立刻触发 `scanApps({force:true})`，耗时约 1.2s 并回传 154 个应用的 4.55 MB 图标数据；首屏 reveal 的 rAF 帧间隔出现 155ms/144ms 长帧。Rust 扫描基准 1.09s，其中 435ms 重复解码全部已缓存 PNG，约 284ms 来自 96 次启动 `/usr/bin/plutil` 解析旧式 `.strings`。
+- **焦点刷新**：`lastAutoRefreshRef` 改为扫描完成时记录；焦点刷新冷却 30s，且延迟 1100ms 到整窗入场结束后才在后台静默执行，结果用 `startTransition` 应用；隐藏窗口时取消待执行定时器。首次呼出不再重扫。
+- **首屏渲染**：`requestIdleCallback` 不可用时不再 320ms 一次性挂载全部页面，改为首屏 1100ms 后每 320ms 用 `startTransition` 逐页预挂载；首次显示动画移除整页 `.stage` 的 transform/opacity 动画（整窗原生 alpha 淡入仍保留），只让顶栏/底栏做轻量入场；`playWindowAnimation` 仅在连续动画切换时强制 reflow，首次显示不强制整页重排。
+- **原生窗口**：`apply_launcher_window` 先比较当前 `NSWindow.frame` 与 `NSScreen.frame`，已重合时跳过重复 `setFrame:display:`，避免每次唤出触发 WebView 重排。
+- **扫描优化**：图标缓存增加 `_cache_revision=v3`：首次升级审计一次 PNG 非空白，之后新鲜缓存不再逐张解码；旧式 `.strings` 直接解析 UTF-8/UTF-16 与转义，仅罕见语法回退 plutil。基准扫描 1086ms → 431–496ms；释放构建真实首次扫描日志 310–360ms，首次呼出后焦点不再触发扫描；reveal 帧间隔恢复平滑（仅唤醒首帧约 52ms，之后无 >20ms 长帧）。
+- **验证**：`npm run typecheck` 0 error；Vitest 76/76；Rust 42/42；E2E 112/112；`npx tauri build` 成功（DMG SHA-256 `3c88faabeb7ca1112287c03d757a0f47ae6b18dde81cb7cf3d6672c3de037ceb`），`hdiutil verify` VALID。
+
+### 4.2.14 LaunchOS 磨砂思路对照与真实模糊/颗粒参数
+
+- **LaunchOS 2.5.1 二进制/资源证据**（只读分析）：应用要求 macOS 26，使用 `NSGlassEffectView`（`OpenedFolderBlurView` 继承它，主界面有 `glassView`/`openedFolderGlassContentView`）提供 Liquid Glass 材质、提亮与折射；偏好键含 `GlassMaterial`、`BackgroundType`、`IsBlurWallpaper`、`WallpaperBlurRadius`；导入 `CIImage`/`CIContext` 并调用 `imageByApplyingGaussianBlurWithSigma:`，配合 `wallpaperLayer`/`standbyWallpaperLayer` 对系统壁纸做独立的高斯模糊。
+- **结论**：LaunchOS 把“背景真实模糊半径 / 玻璃材质与着色 / 纹理高光”分层处理；旧 UniLaunch 的“磨砂浓度”只改白色遮罩 opacity、“清晰度”只改原生视图 alpha，观感必然接近亮度调节。
+- **本次修正**：`lib.rs` 新增 `set_frosted_blur(blur)`，遍历 `NSVisualEffectView` 内部 `CABackdropLayer` 的 `filters`，定位 `gaussianBlur` CAFilter 并把 `inputRadius` 设为 0–60px（真机探针读到默认 `gaussianBlur 30 / colorSaturate 2.2`，KVC 修改生效）；`set_frosted_clarity` 保留控制原生 alpha/桌面透出。
+- **纹理与亮度解耦**：新增 `frostBlur`（0–60px，默认自动 22）与 `frostTexture`（0–100，默认自动 43）；`frostOpacity` 改名“雾面亮度”（仅白雾明暗）、`frostClarity` 改名“桌面透出”。CSS 在透明磨砂下把 `.wallpaper-frost` 父透明度固定为 1，雾面渐变移到 `::after`（opacity=--wall-frost），霜纹 `::before` 与 `.wallpaper-grain` 由 `--wall-texture` 单独驱动，避免颗粒随亮度一起缩放。自动模式按“背景磨砂”滑块计算 blur/texture/opacity；手动模式四项独立可调，9 语言文案同步。
+- **真机实测**：真实构建中 `frostBlur=0` 时背后窗口文字清晰可辨；自动模式（22px + 43% 颗粒 + 25% 亮度）呈柔和霜面；设置面板四项滑杆/自动开关正常。浏览器 E2E 断言四项独立变量、父层 opacity=1 与颗粒层 opacity=0.15（纹理 75% 时）。
+- **验证**：`npm run typecheck` 0 error；Vitest **76/76**（frost 3 项：自动独立推导、手动四参数钳制、持久化合并）；Rust **42/42**；E2E **112/112**；`npx tauri build` 成功（DMG SHA-256 `3c88faabeb7ca1112287c03d757a0f47ae6b18dde81cb7cf3d6672c3de037ceb`），`hdiutil verify` VALID。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 

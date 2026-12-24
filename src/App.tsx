@@ -43,6 +43,7 @@ import {
   restoreSystemGestures,
   revealApp,
   savePersistedState,
+  setFrostedBlur,
   setGestureEnabled,
   setFrostedClarity,
   setGlobalHotkey,
@@ -186,7 +187,14 @@ export default function App() {
   );
   const frostValues = useMemo(
     () => effectiveFrostValues(settings),
-    [settings.backgroundBlur, settings.frostAuto, settings.frostOpacity, settings.frostClarity],
+    [
+      settings.backgroundBlur,
+      settings.frostAuto,
+      settings.frostOpacity,
+      settings.frostClarity,
+      settings.frostBlur,
+      settings.frostTexture,
+    ],
   );
   const [hydrated, setHydrated] = useState(false);
   const [apps, setApps] = useState<AppEntry[] | null>(null);
@@ -250,6 +258,7 @@ export default function App() {
   const pageRef = useRef(0);
   const appRootRef = useRef<HTMLDivElement>(null);
   const windowAnimTimerRef = useRef<number | null>(null);
+  const focusRefreshTimerRef = useRef<number | null>(null);
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<
     (options: { force: boolean; announce: boolean; silent?: boolean }) => Promise<void>
@@ -343,8 +352,16 @@ export default function App() {
       }
       try {
         const result = await listApps(options.force);
-        setApps(result.apps);
-        setPlatform(result.platform);
+        if (options.silent) {
+          // 后台焦点刷新不阻塞首屏入场/翻页动画，用低优先级 transition 应用结果。
+          startTransition(() => {
+            setApps(result.apps);
+            setPlatform(result.platform);
+          });
+        } else {
+          setApps(result.apps);
+          setPlatform(result.platform);
+        }
         setBootError(null);
         if (options.announce) {
           pushToast({ tone: 'success', message: t('toast.refreshed', { count: result.apps.length }) });
@@ -360,6 +377,7 @@ export default function App() {
         }
       } finally {
         scanningRef.current = false;
+        lastAutoRefreshRef.current = Date.now();
         setScanning(false);
       }
     },
@@ -367,9 +385,9 @@ export default function App() {
   );
   scanAppsRef.current = scanApps;
 
-  // 首次打开即强制扫描一次；窗口每次重新获得焦点（唤出、从 Dock/Sidebar 切回）也自动刷新，无需手动按钮。
+  // 首次打开即强制扫描一次；焦点刷新改在唤出动画结束后的后台静默执行（且有 30s 冷却），
+  // 避免首次显示时立刻重扫并回传数 MB 图标数据阻塞首屏。
   useEffect(() => {
-    lastAutoRefreshRef.current = Date.now();
     void scanApps({ force: true, announce: false });
   }, [scanApps]);
 
@@ -397,6 +415,10 @@ export default function App() {
       playWindowAnimation('is-revealing', 230);
     });
     const offHiding = onWindowHiding(() => {
+      if (focusRefreshTimerRef.current !== null) {
+        window.clearTimeout(focusRefreshTimerRef.current);
+        focusRefreshTimerRef.current = null;
+      }
       playWindowAnimation('is-leaving', 130);
     });
     return () => {
@@ -406,10 +428,14 @@ export default function App() {
         window.clearTimeout(windowAnimTimerRef.current);
         windowAnimTimerRef.current = null;
       }
+      if (focusRefreshTimerRef.current !== null) {
+        window.clearTimeout(focusRefreshTimerRef.current);
+        focusRefreshTimerRef.current = null;
+      }
     };
   }, []);
 
-  // 透明磨砂壁纸：把桌面清晰度同步到原生 NSVisualEffectView。
+  // 透明磨砂壁纸：桌面清晰度（透出 alpha）与真实高斯模糊半径分别同步到原生层。
   useEffect(() => {
     if (settings.wallpaper !== 'frosted' || !isTauriRuntime()) {
       return;
@@ -418,6 +444,15 @@ export default function App() {
       console.warn('调整透明磨砂清晰度失败', error);
     });
   }, [settings.wallpaper, frostValues.clarity]);
+
+  useEffect(() => {
+    if (settings.wallpaper !== 'frosted' || !isTauriRuntime()) {
+      return;
+    }
+    void setFrostedBlur(frostValues.blur).catch((error: unknown) => {
+      console.warn('调整透明磨砂模糊半径失败', error);
+    });
+  }, [settings.wallpaper, frostValues.blur]);
 
   // macOS 触控板手势：启动后读取一次状态；未授权时提醒一次（不主动弹系统授权框）。
   useEffect(() => {
@@ -543,18 +578,35 @@ export default function App() {
       }
       window.requestAnimationFrame(() => searchInputRef.current?.focus());
       const now = Date.now();
-      if (now - lastAutoRefreshRef.current > 1500) {
-        lastAutoRefreshRef.current = now;
-        void scanAppsRef.current({ force: true, announce: false, silent: true });
-        if (isTauriRuntime()) {
-          void getRuntimeInfo()
-            .then((info) => setRuntime(info))
-            .catch((error: unknown) => console.warn('刷新运行信息失败', error));
+      if (now - lastAutoRefreshRef.current > 30_000) {
+        if (focusRefreshTimerRef.current !== null) {
+          window.clearTimeout(focusRefreshTimerRef.current);
         }
+        // 等整窗淡入/内容入场完成后再静默刷新，第一次唤出不会触发重扫。
+        focusRefreshTimerRef.current = window.setTimeout(() => {
+          focusRefreshTimerRef.current = null;
+          const scheduledAt = Date.now();
+          if (scheduledAt - lastAutoRefreshRef.current <= 30_000) {
+            return;
+          }
+          lastAutoRefreshRef.current = scheduledAt;
+          void scanAppsRef.current({ force: true, announce: false, silent: true });
+          if (isTauriRuntime()) {
+            void getRuntimeInfo()
+              .then((info) => setRuntime(info))
+              .catch((error: unknown) => console.warn('刷新运行信息失败', error));
+          }
+        }, 1100);
       }
     };
     window.addEventListener('focus', handleFocus);
-    return () => window.removeEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      if (focusRefreshTimerRef.current !== null) {
+        window.clearTimeout(focusRefreshTimerRef.current);
+        focusRefreshTimerRef.current = null;
+      }
+    };
   }, [renameTarget, deleteTarget, pendingFolder, settingsOpen]);
 
   useEffect(() => {
@@ -692,35 +744,53 @@ export default function App() {
   }, [safePage, totalPages, mountPage]);
 
   useEffect(() => {
-    if (mountedPages.size >= totalPages) {
+    if (totalPages <= 1) {
       return;
     }
-    const mountAll = (): void => {
-      // 低优先级预挂载其余页面，避免空闲渲染反过来阻塞悬停/翻页动画。
-      startTransition(() => {
-        setMountedPages((previous) => {
-          if (previous.size >= totalPages) {
-            return previous;
-          }
-          const next = new Set(previous);
-          for (let index = 0; index < totalPages; index += 1) {
-            next.add(index);
-          }
-          return next;
+    let cancelled = false;
+    const timers: number[] = [];
+    // 首屏展示与入场动画完成后再逐页预挂载（每次只挂一页），
+    // 避免 WKWebView 无 requestIdleCallback 时 320ms 一次性渲染剩余所有页面造成首次显示卡顿。
+    const scheduleNext = (delay: number, remaining: number): void => {
+      if (remaining <= 0) {
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        if (cancelled) {
+          return;
+        }
+        startTransition(() => {
+          setMountedPages((previous) => {
+            if (previous.size >= totalPages) {
+              return previous;
+            }
+            let nextIndex = -1;
+            for (let index = 0; index < totalPages; index += 1) {
+              if (!previous.has(index)) {
+                nextIndex = index;
+                break;
+              }
+            }
+            if (nextIndex < 0) {
+              return previous;
+            }
+            const next = new Set(previous);
+            next.add(nextIndex);
+            return next;
+          });
         });
-      });
+        scheduleNext(320, remaining - 1);
+      }, delay);
+      timers.push(timer);
     };
-    const idleApi = window as Window & {
-      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
-      cancelIdleCallback?: (handle: number) => void;
+    scheduleNext(1100, totalPages - 1);
+    return () => {
+      cancelled = true;
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
     };
-    if (typeof idleApi.requestIdleCallback === 'function') {
-      const idleHandle = idleApi.requestIdleCallback(mountAll, { timeout: 900 });
-      return () => idleApi.cancelIdleCallback?.(idleHandle);
-    }
-    const timer = window.setTimeout(mountAll, 320);
-    return () => window.clearTimeout(timer);
-  }, [mountedPages.size, totalPages]);
+  }, [totalPages]);
 
   useEffect(() => {
     if (page !== safePage) {
@@ -957,9 +1027,12 @@ export default function App() {
       return;
     }
     window.clearTimeout(windowAnimTimerRef.current ?? undefined);
+    const wasAnimating = root.classList.contains('is-revealing') || root.classList.contains('is-leaving');
     root.classList.remove('is-revealing', 'is-leaving');
-    // 强制一帧 reflow，确保连续显示/隐藏时动画重新开始。
-    void root.offsetWidth;
+    // 仅在连续显示/隐藏切换时强制一帧 reflow 以重启动画；首次显示不强制整页重排。
+    if (wasAnimating) {
+      void root.offsetWidth;
+    }
     root.classList.add(className);
     windowAnimTimerRef.current = window.setTimeout(() => {
       root.classList.remove(className);
@@ -2117,6 +2190,8 @@ export default function App() {
     '--wall-shade': frostedWallpaper
       ? (0.35 + (1 - frostValues.clarity / 100) * 0.35).toFixed(3)
       : '1',
+    // 磨砂颗粒/霜纹强度独立于雾面亮度，避免调整“浓度”时只是在改明暗。
+    '--wall-texture': frostedWallpaper ? (frostValues.texture / 100).toFixed(3) : '0.000',
     '--side-pad': `${layout.sidePad}px`,
   };
   const modifier = modifierKeyLabel(platform);

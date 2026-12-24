@@ -308,3 +308,10 @@ export async function setFrostedClarity(clarity: number): Promise<void> {
     await invoke<void>('set_frosted_clarity', { clarity });
   }
 }
+
+/** 调整透明磨砂壁纸的真实背景高斯模糊半径（px，0–60，仅 macOS Tauri）。 */
+export async function setFrostedBlur(blur: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('set_frosted_blur', { blur });
+  }
+}

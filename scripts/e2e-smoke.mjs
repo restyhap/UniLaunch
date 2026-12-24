@@ -901,14 +901,18 @@ async function main() {
     const frostPanel = drawer.locator('.frost-panel');
     await frostPanel.waitFor();
     const frostAutoSwitch = frostPanel.locator('button[role="switch"][aria-label="自动调节"]');
-    const frostOpacitySlider = frostPanel.locator('input[type="range"][aria-label="磨砂浓度"]');
-    const frostClaritySlider = frostPanel.locator('input[type="range"][aria-label="桌面清晰度"]');
+    const frostBlurSlider = frostPanel.locator('input[type="range"][aria-label="背景模糊"]');
+    const frostTextureSlider = frostPanel.locator('input[type="range"][aria-label="磨砂颗粒"]');
+    const frostOpacitySlider = frostPanel.locator('input[type="range"][aria-label="雾面亮度"]');
+    const frostClaritySlider = frostPanel.locator('input[type="range"][aria-label="桌面透出"]');
     ok(
-      (await frostPanel.textContent())?.includes('自动参数：磨砂浓度 30% · 清晰度 55%') &&
+      (await frostPanel.textContent())?.includes('自动参数：模糊 22px · 颗粒 43% · 亮度 25%') &&
         (await frostAutoSwitch.getAttribute('aria-checked')) === 'true' &&
+        (await frostBlurSlider.isDisabled()) &&
+        (await frostTextureSlider.isDisabled()) &&
         (await frostOpacitySlider.isDisabled()) &&
         (await frostClaritySlider.isDisabled()),
-      '选中透明磨砂时应显示自动调节参数栏，并由自动模式按当前背景磨砂计算参数',
+      '选中透明磨砂时应显示真实模糊、磨砂颗粒、雾面亮度与桌面透出四项自动参数',
     );
     await frostAutoSwitch.click();
     await page.waitForFunction(
@@ -923,26 +927,49 @@ async function main() {
         element.dispatchEvent(new Event('input', { bubbles: true }));
       }, value);
     };
+    await setRange(frostBlurSlider, 44);
+    await setRange(frostTextureSlider, 75);
     await setRange(frostOpacitySlider, 68);
     await setRange(frostClaritySlider, 82);
     await waitForSettings(
       page,
-      (s) => s.frostAuto === false && s.frostOpacity === 68 && s.frostClarity === 82,
-      '透明磨砂手动参数写入设置',
+      (s) =>
+        s.frostAuto === false &&
+        s.frostBlur === 44 &&
+        s.frostTexture === 75 &&
+        s.frostOpacity === 68 &&
+        s.frostClarity === 82,
+      '透明磨砂四项手动参数写入设置',
     );
     const manualFrostStyle = await page.locator('.app').evaluate((node) => {
       const style = node.style;
-      return { frost: style.getPropertyValue('--wall-frost'), shade: style.getPropertyValue('--wall-shade') };
+      const frost = document.querySelector('.wallpaper-frost');
+      const grain = document.querySelector('.wallpaper-grain');
+      return {
+        frost: style.getPropertyValue('--wall-frost'),
+        shade: style.getPropertyValue('--wall-shade'),
+        texture: style.getPropertyValue('--wall-texture'),
+        frostOpacity: frost ? getComputedStyle(frost).opacity : null,
+        grainOpacity: grain ? getComputedStyle(grain).opacity : null,
+      };
     });
     ok(
-      manualFrostStyle.frost === '0.680' && manualFrostStyle.shade === '0.413',
-      `手动调节磨砂浓度/清晰度应立即反映到背景层（${JSON.stringify(manualFrostStyle)}）`,
+      manualFrostStyle.frost === '0.680' &&
+        manualFrostStyle.shade === '0.413' &&
+        manualFrostStyle.texture === '0.750' &&
+        manualFrostStyle.frostOpacity === '1' &&
+        manualFrostStyle.grainOpacity === '0.15',
+      `手动调节磨砂颗粒/亮度/透出应分别反映到纹理与亮度图层（${JSON.stringify(manualFrostStyle)}）`,
     );
     await frostAutoSwitch.click();
     await waitForSettings(page, (s) => s.frostAuto === true, '重新启用透明磨砂自动调节');
+    const autoFrostStyle = await page.locator('.app').evaluate((node) => ({
+      frost: node.style.getPropertyValue('--wall-frost'),
+      texture: node.style.getPropertyValue('--wall-texture'),
+    }));
     ok(
-      (await page.locator('.app').evaluate((node) => node.style.getPropertyValue('--wall-frost'))) === '0.300',
-      '重新开启自动调节应恢复按背景磨砂计算的值',
+      autoFrostStyle.frost === '0.250' && autoFrostStyle.texture === '0.430',
+      `重新开启自动调节应恢复模糊联动的亮度与颗粒值（${JSON.stringify(autoFrostStyle)}）`,
     );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
@@ -1108,19 +1135,25 @@ async function main() {
       if (!app || !stage) {
         return null;
       }
+      const topbar = document.querySelector('.topbar');
+      if (!topbar) {
+        return null;
+      }
       app.classList.add('is-revealing');
-      const show = getComputedStyle(stage).animationName;
+      const show = getComputedStyle(topbar).animationName;
+      const showStage = getComputedStyle(stage).animationName;
       app.classList.remove('is-revealing');
       app.classList.add('is-leaving');
       const hide = getComputedStyle(stage).animationName;
       app.classList.remove('is-leaving');
-      return { show, hide };
+      return { show, showStage, hide };
     });
     ok(
       chromeMotion !== null &&
         chromeMotion.show.includes('launcher-chrome-in') &&
+        !chromeMotion.showStage.includes('launcher-chrome-in') &&
         chromeMotion.hide.includes('launcher-chrome-out'),
-      `显示/隐藏应分别绑定入场与退场动画（${JSON.stringify(chromeMotion)}）`,
+      `显示时仅顶栏/底栏做轻量入场，整页不做首次合成层动画；隐藏保留退场动画（${JSON.stringify(chromeMotion)}）`,
     );
     await page.mouse.move(18, 300);
     await page.mouse.down();

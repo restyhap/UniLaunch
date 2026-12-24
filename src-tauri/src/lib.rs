@@ -342,10 +342,18 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
             return;
         }
         let frame: NSRect = msg_send![screen, frame];
+        let current: NSRect = msg_send![ns_window, frame];
+        let same_frame = (current.origin.x - frame.origin.x).abs() < 0.5
+            && (current.origin.y - frame.origin.y).abs() < 0.5
+            && (current.size.width - frame.size.width).abs() < 0.5
+            && (current.size.height - frame.size.height).abs() < 0.5;
         // 与 NSScreen.frame 完全重合：覆盖菜单栏与屏幕底部 Dock/底栏区域。
+        // 已在目标屏幕时跳过 setFrame，避免每次唤出都触发 WebView 重排/重绘造成首帧卡顿。
         let _: () = msg_send![ns_window, setLevel: 25_i64];
         let _: () = msg_send![ns_window, setCollectionBehavior: 1_usize];
-        let _: () = msg_send![ns_window, setFrame: frame, display: true];
+        if !same_frame {
+            let _: () = msg_send![ns_window, setFrame: frame, display: true];
+        }
         let _: () = msg_send![ns_window, setLevel: 25_i64];
     }
 }
@@ -402,6 +410,110 @@ fn install_visual_effect(window: &tauri::WebviewWindow) {
         let clear: *mut AnyObject = msg_send![objc2::class!(NSColor), clearColor];
         let _: () = msg_send![ns_window, setBackgroundColor: clear];
     }
+}
+
+/// 递归查找 CABackdropLayer 的 gaussianBlur CAFilter 并设置真实高斯模糊半径。
+#[cfg(target_os = "macos")]
+unsafe fn apply_backdrop_blur(
+    layer: *mut objc2::runtime::AnyObject,
+    radius: f64,
+    type_key: &objc2_foundation::NSString,
+    radius_key: &objc2_foundation::NSString,
+    target_type: &objc2_foundation::NSString,
+) -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    if layer.is_null() {
+        return false;
+    }
+    let filters: *mut AnyObject = msg_send![layer, filters];
+    if !filters.is_null() {
+        let count: usize = msg_send![filters, count];
+        for index in 0..count {
+            let filter: *mut AnyObject = msg_send![filters, objectAtIndex: index];
+            if filter.is_null() {
+                continue;
+            }
+            let filter_type: *mut AnyObject = msg_send![filter, valueForKey: type_key];
+            if !filter_type.is_null() {
+                let matches: bool = msg_send![filter_type, isEqualToString: target_type];
+                if matches {
+                    let number: *mut AnyObject =
+                        msg_send![objc2::class!(NSNumber), numberWithDouble: radius];
+                    if !number.is_null() {
+                        let _: () = msg_send![filter, setValue: number, forKey: radius_key];
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    let sublayers: *mut AnyObject = msg_send![layer, sublayers];
+    if !sublayers.is_null() {
+        let count: usize = msg_send![sublayers, count];
+        for index in 0..count {
+            let sublayer: *mut AnyObject = msg_send![sublayers, objectAtIndex: index];
+            if apply_backdrop_blur(sublayer, radius, type_key, radius_key, target_type) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 调整透明磨砂壁纸的真实背景模糊半径（px，0–60）。
+/// 参考 LaunchOS 的“玻璃材质与背景模糊分离”思路：直接改 NSVisualEffectView
+/// 内部 CABackdropLayer 的 gaussianBlur.inputRadius，而不是用透明度伪造模糊强弱。
+#[tauri::command]
+fn set_frosted_blur(app: AppHandle, blur: f64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::NSString;
+        let Some(window) = app.get_webview_window("main") else {
+            return Ok(());
+        };
+        let Ok(ptr) = window.ns_window() else {
+            return Ok(());
+        };
+        let radius = blur.clamp(0.0, 60.0).max(0.0001);
+        unsafe {
+            let ns_window = ptr.cast::<AnyObject>();
+            let container: *mut AnyObject = msg_send![ns_window, contentView];
+            if container.is_null() {
+                return Ok(());
+            }
+            let subviews: *mut AnyObject = msg_send![container, subviews];
+            if subviews.is_null() {
+                return Ok(());
+            }
+            let effect: *mut AnyObject = msg_send![subviews, firstObject];
+            if effect.is_null() {
+                return Ok(());
+            }
+            let layer: *mut AnyObject = msg_send![effect, layer];
+            if layer.is_null() {
+                return Ok(());
+            }
+            let type_key = NSString::from_str("type");
+            let radius_key = NSString::from_str("inputRadius");
+            let target_type = NSString::from_str("gaussianBlur");
+            let applied = apply_backdrop_blur(
+                layer,
+                radius,
+                &type_key,
+                &radius_key,
+                &target_type,
+            );
+            if !applied {
+                eprintln!("[frosted] 未找到原生毛玻璃 gaussianBlur 滤镜，保留默认模糊半径");
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, blur);
+    Ok(())
 }
 
 /// 调整原生毛玻璃透出的清晰度（0–100）：数值越高，NSVisualEffectView 越透明，桌面/窗口轮廓越清晰。
@@ -635,7 +747,8 @@ pub fn run() {
             takeover_system_gestures,
             restore_system_gestures,
             open_trackpad_settings,
-            set_frosted_clarity
+            set_frosted_clarity,
+            set_frosted_blur
         ])
         .setup(|app| {
             let handle = app.handle().clone();
