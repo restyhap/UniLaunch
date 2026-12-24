@@ -57,9 +57,12 @@ export function displayName(app: AppEntry, settings: Settings): string {
   if (typeof custom === 'string' && custom.trim().length > 0) {
     return custom.trim();
   }
-  const localized = app.localizedNames?.[settings.language];
-  if (typeof localized === 'string' && localized.trim().length > 0) {
-    return localized.trim();
+  // 仅系统自带应用使用 bundle 本地化名称；第三方安装的应用保留默认 bundle 名称。
+  if (app.isSystem) {
+    const localized = app.localizedNames?.[settings.language];
+    if (typeof localized === 'string' && localized.trim().length > 0) {
+      return localized.trim();
+    }
   }
   return app.name;
 }

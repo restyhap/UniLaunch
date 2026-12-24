@@ -307,7 +307,6 @@ fn read_bundle(bundle: &Path) -> Option<PendingApp> {
         .unwrap_or(stem);
 
     let resources = bundle.join("Contents/Resources");
-    let localized_names = read_localized_names(&resources);
     let icon_source = resolve_icon_source(dict, &resources, &name);
 
     let path_string = bundle.to_string_lossy().to_string();
@@ -325,6 +324,13 @@ fn read_bundle(bundle: &Path) -> Option<PendingApp> {
             .as_deref()
             .map(|id| id.starts_with("com.apple."))
             .unwrap_or(false);
+    // 只对系统自带应用做名称本地化；第三方安装的应用保留 bundle 默认名称，
+    // 避免如 WeChat.app 与自定义/导出版 WeChat-SIP.app 同时变成同名“微信”。
+    let localized_names = if is_system {
+        read_localized_names(&resources)
+    } else {
+        HashMap::new()
+    };
 
     let id = make_id(&format!("macos:{path_string}"));
     let stamp = fs::metadata(&info_path)
@@ -629,5 +635,34 @@ mod localization_tests {
             .map(|name| name.contains("Safari"))
             .unwrap_or(false));
         assert!(names.contains_key("de"));
+    }
+
+    #[test]
+    fn third_party_bundles_keep_default_bundle_names() {
+        let mut checked = 0;
+        let mut bundle_paths = vec![PathBuf::from("/Applications/WeChat.app")];
+        if let Some(home) = dirs::home_dir() {
+            bundle_paths.push(home.join("Applications/WeChat-SIP.app"));
+        }
+        let mut names = Vec::new();
+        for path in bundle_paths {
+            if !path.join("Contents/Info.plist").is_file() {
+                continue;
+            }
+            let Some(app) = read_bundle(&path) else {
+                continue;
+            };
+            assert!(!app.entry.is_system, "{} 不应被识别为系统应用", path.display());
+            assert!(
+                app.entry.localized_names.is_empty(),
+                "第三方应用 {} 不应覆盖本地化名称",
+                path.display()
+            );
+            names.push(app.entry.name);
+            checked += 1;
+        }
+        if checked >= 2 {
+            assert_ne!(names[0], names[1], "两个微信应用应保留各自不同的默认名称");
+        }
     }
 }

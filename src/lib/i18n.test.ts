@@ -61,6 +61,7 @@ describe('i18n infrastructure', () => {
   it('localizes app names from bundle localizedNames and keeps original-name search/rename priority', () => {
     const app: AppEntry = {
       ...SAMPLE_APP,
+      isSystem: true,
       localizedNames: { 'zh-CN': '代码编辑器', de: 'Code-Editor' },
     };
     const zh = { ...DEFAULT_SETTINGS, language: 'zh-CN' as const };
@@ -73,5 +74,21 @@ describe('i18n infrastructure', () => {
     const viewZh = buildCatalogView([app], zh);
     expect(searchCatalog(viewZh, zh, '代码').length).toBe(1);
     expect(searchCatalog(viewZh, zh, 'visual studio').length).toBe(1);
+
+    // 第三方应用即使 bundle 内有本地化名称，也保留默认名称，避免两个微信同名。
+    const thirdPartyWeChat: AppEntry = {
+      ...SAMPLE_APP,
+      id: 'third-party-wechat',
+      name: 'WeChat SIP Export',
+      isSystem: false,
+      localizedNames: { 'zh-CN': '微信' },
+    };
+    const realWeChat: AppEntry = {
+      ...thirdPartyWeChat,
+      id: 'real-wechat',
+      name: 'WeChat',
+    };
+    expect(displayName(thirdPartyWeChat, zh)).toBe('WeChat SIP Export');
+    expect(displayName(realWeChat, zh)).toBe('WeChat');
   });
 });
