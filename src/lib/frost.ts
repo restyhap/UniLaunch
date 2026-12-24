@@ -19,15 +19,10 @@ function clampBlur(value: number): number {
  * 自动模式：参考 LaunchOS 的“背景模糊半径 + 玻璃材质”分离思路，
  * 真实高斯模糊、颗粒纹理与雾面亮度各自独立计算，不再用单一透明度伪装成全部质感。
  */
-export function autoFrostValues(backgroundBlur: number): FrostValues {
-  const blur = Math.min(36, Math.max(0, backgroundBlur));
-  const ratio = blur / 36;
-  return {
-    opacity: clampPercent(14 + ratio * 24),
-    clarity: 55,
-    blur: clampBlur(8 + ratio * 32),
-    texture: clampPercent(30 + ratio * 30),
-  };
+export function autoFrostValues(_backgroundBlur: number): FrostValues {
+  // 自动调节锁定为用户确认的默认质感预设；旧状态里的隐藏 backgroundBlur
+  // 不再影响默认显示，确保自动/手动默认都精确是 20px / 30% / 51% / 20%。
+  return { opacity: 51, clarity: 20, blur: 20, texture: 30 };
 }
 
 export function effectiveFrostValues(

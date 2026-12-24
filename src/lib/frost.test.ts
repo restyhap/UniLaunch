@@ -4,17 +4,17 @@ import { DEFAULT_SETTINGS } from './defaults';
 import { mergeSettings } from './settings';
 
 describe('frosted wallpaper parameters', () => {
-  it('derives real blur, grain texture and mist brightness independently from background blur', () => {
-    expect(autoFrostValues(0)).toEqual({ opacity: 14, clarity: 55, blur: 8, texture: 30 });
-    expect(autoFrostValues(16)).toEqual({ opacity: 25, clarity: 55, blur: 22, texture: 43 });
-    expect(autoFrostValues(36)).toEqual({ opacity: 38, clarity: 55, blur: 40, texture: 60 });
-    expect(autoFrostValues(100)).toEqual({ opacity: 38, clarity: 55, blur: 40, texture: 60 });
-    expect(effectiveFrostValues(DEFAULT_SETTINGS)).toEqual({
-      opacity: 51,
-      clarity: 20,
-      blur: 20,
-      texture: 30,
-    });
+  it('locks automatic values to the confirmed screenshot preset so default look never drifts', () => {
+    const confirmed = { opacity: 51, clarity: 20, blur: 20, texture: 30 };
+    expect(autoFrostValues(0)).toEqual(confirmed);
+    expect(autoFrostValues(15)).toEqual(confirmed);
+    expect(autoFrostValues(36)).toEqual(confirmed);
+    expect(autoFrostValues(100)).toEqual(confirmed);
+    expect(effectiveFrostValues(DEFAULT_SETTINGS)).toEqual(confirmed);
+    expect(effectiveFrostValues({ ...DEFAULT_SETTINGS, frostAuto: true })).toEqual(confirmed);
+    expect(
+      effectiveFrostValues({ ...DEFAULT_SETTINGS, frostAuto: true, backgroundBlur: 36 }),
+    ).toEqual(confirmed);
   });
 
   it('keeps manual blur and grain independent from brightness and clamps ranges', () => {

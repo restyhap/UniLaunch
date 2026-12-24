@@ -967,14 +967,18 @@ async function main() {
       };
     });
     ok(
-      (await frostPanel.textContent())?.includes('自动参数：模糊 21px · 颗粒 43% · 亮度 24%') &&
+      (await frostPanel.textContent())?.includes('自动参数：模糊 20px · 颗粒 30% · 亮度 51%') &&
         (await frostBlurSlider.isDisabled()) &&
         (await frostTextureSlider.isDisabled()) &&
         (await frostOpacitySlider.isDisabled()) &&
         (await frostClaritySlider.isDisabled()) &&
-        autoFrostReadback.frost === '0.240' &&
-        autoFrostReadback.texture === '0.430',
-      `自动调节应按背景磨砂联动真实模糊、颗粒与雾面亮度（${JSON.stringify(autoFrostReadback)}）`,
+        (await frostBlurSlider.inputValue()) === '20' &&
+        (await frostTextureSlider.inputValue()) === '30' &&
+        (await frostOpacitySlider.inputValue()) === '51' &&
+        (await frostClaritySlider.inputValue()) === '20' &&
+        autoFrostReadback.frost === '0.510' &&
+        autoFrostReadback.texture === '0.300',
+      `自动调节应保持用户确认的 20px / 30% / 51% / 20% 默认效果（${JSON.stringify(autoFrostReadback)}）`,
     );
     await frostAutoSwitch.click();
     await waitForSettings(page, (s) => s.frostAuto === false, '关闭透明磨砂自动调节后保留当前参数');
@@ -1026,8 +1030,8 @@ async function main() {
       texture: node.style.getPropertyValue('--wall-texture'),
     }));
     ok(
-      autoFrostStyle.frost === '0.240' && autoFrostStyle.texture === '0.430',
-      `重新开启自动调节应恢复联动值（${JSON.stringify(autoFrostStyle)}）`,
+      autoFrostStyle.frost === '0.510' && autoFrostStyle.texture === '0.300',
+      `重新开启自动调节应恢复默认 20px / 30% / 51% / 20% 效果（${JSON.stringify(autoFrostStyle)}）`,
     );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
@@ -1060,8 +1064,8 @@ async function main() {
     ok(
       duskTune.blurVar === '12px' &&
         duskTune.textureVar === '0.350' &&
-        duskTune.showVar === '0.698' &&
-        duskTune.backdropOpacity === '0.698' &&
+        duskTune.showVar === '0.890' &&
+        duskTune.backdropOpacity === '0.89' &&
         duskTune.filter?.includes('12px'),
       `其他壁纸应使用相同的模糊/颗粒/亮度/桌面透出参数（${JSON.stringify(duskTune)}）`,
     );

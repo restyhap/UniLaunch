@@ -211,6 +211,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **前端**：`App` 写入 `--safe-top` 并传给 `computeLayout`；`layout.ts` 新增 `safeTop` 并在可用高度中扣除（120px 下限保护），自动/手动行列会同步适配。CSS `.topbar` 高度改为 `calc(84px + var(--safe-top))`、顶部 padding 改为 `calc(20px + var(--safe-top))`，窄屏断点同样叠加；搜索框整体下移 `safeTop`，无刘海屏（safeTop=0）行为不变。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**（新增 1440×500 + 38px 刘海安全区自动行数 3→2、预算包含 safeTop 断言）；Rust **42/42**；E2E **114/114**（新增注入 `--safe-top:38px` 后顶栏 84→122px、搜索框 top≥38 / bottom≤122 且完整在刘海下方断言）；`npx tauri build` 成功，DMG `UniLaunch_0.3.2_aarch64.dmg`（3,103,644 bytes，SHA-256 `58a64eb34a7ad5115fe48f553acecca7faf82e73cabf980de57c8b9c3240864f`），`hdiutil verify` VALID；真机新构建截图确认搜索栏完整显示在刘海下方。版本同步升至 **0.3.2**。
 
+### 4.2.18 自动调节默认效果对齐用户确认值（0.3.3）
+
+- **根因**：`Settings` 的 `frostAuto=true` 会走 `autoFrostValues(backgroundBlur)`，旧公式在 `backgroundBlur=15` 得到 21px / 43% / 24% / 55%，导致已开启自动调节的配置显示效果偏离截图确认的手动默认值 20px / 30% / 51% / 20%。
+- **修复**：`autoFrostValues` 固定返回截图确认预设 `{ blur:20, texture:30, opacity:51, clarity:20 }`，不再受旧隐藏字段 `backgroundBlur` 影响；自动与手动默认效果完全一致，手动关闭自动后仍可逐项独立调整。E2E 自动模式检查滑块值/自动文案/`--wall-frost=0.510`/`--wall-texture=0.300`；暮色壁纸默认透出断言 `--wall-show=0.890`。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**；`npx tauri build` 成功；DMG `UniLaunch_0.3.3_aarch64.dmg`（3,104,583 bytes，SHA-256 `706ca0e246ac0af2dcb9ebaf83c6d35f866e6cbfcbd24c5d56240dcb45476c3a`），`hdiutil verify` VALID。版本同步升至 **0.3.3**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
