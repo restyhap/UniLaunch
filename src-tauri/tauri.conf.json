@@ -22,13 +22,14 @@
         "resizable": false,
         "decorations": false,
         "dragDropEnabled": false,
-        "backgroundColor": "#0B1020",
-        "visible": true
+        "visible": true,
+        "transparent": true
       }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420"
-    }
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,

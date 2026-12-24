@@ -375,12 +375,22 @@ export function LauncherGrid({
     const iconElement = event.currentTarget.querySelector<HTMLElement>('.tile-icon-wrap');
     const iconRect = iconElement?.getBoundingClientRect();
     const slotRects = new Map<string, { left: number; top: number; width: number; height: number }>();
-    gridRef.current?.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((slot) => {
-      const id = slot.dataset.slotId;
-      if (!id) return;
-      const rect = slot.getBoundingClientRect();
-      slotRects.set(id, { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
-    });
+    const grid = gridRef.current;
+    if (grid) {
+      const gridRect = grid.getBoundingClientRect();
+      grid.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((slot) => {
+        const id = slot.dataset.slotId;
+        if (!id) return;
+        // 用布局偏移量（offsetLeft/Top）而非受 FLIP transform 影响的 getBoundingClientRect，
+        // 保证上一次动画尚未结束时捕获到的格位仍是最终静态坐标。
+        slotRects.set(id, {
+          left: gridRect.left + (slot.offsetLeft - grid.offsetLeft),
+          top: gridRect.top + (slot.offsetTop - grid.offsetTop),
+          width: slot.offsetWidth,
+          height: slot.offsetHeight,
+        });
+      });
+    }
     dragRef.current = {
       pointerId: event.pointerId,
       source: entry,

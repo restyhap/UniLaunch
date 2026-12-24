@@ -350,6 +350,46 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
     }
 }
 
+/// 在透明窗口的 WebView 下方安装系统级毛玻璃视图：当壁纸设为“透明磨砂”时，
+/// WebView 背景透明，桌面壁纸会先经过 NSVisualEffectView 实时模糊再透出。
+#[cfg(target_os = "macos")]
+fn install_visual_effect(window: &tauri::WebviewWindow) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSRect;
+
+    let Ok(ptr) = window.ns_window() else {
+        return;
+    };
+    let ns_window = ptr.cast::<AnyObject>();
+    unsafe {
+        let content: *mut AnyObject = msg_send![ns_window, contentView];
+        if content.is_null() {
+            return;
+        }
+        let cls = objc2::class!(NSVisualEffectView);
+        let effect: *mut AnyObject = msg_send![cls, alloc];
+        let effect: *mut AnyObject = msg_send![effect, init];
+        if effect.is_null() {
+            return;
+        }
+        let bounds: NSRect = msg_send![content, bounds];
+        let _: () = msg_send![effect, setFrame: bounds];
+        let _: () = msg_send![effect, setAutoresizingMask: 18_usize];
+        // UnderWindowBackground：在窗口后方模糊桌面壁纸；BehindWindow 混合；Active 保持启用。
+        let _: () = msg_send![effect, setMaterial: 21_i64];
+        let _: () = msg_send![effect, setBlendingMode: 0_i64];
+        let _: () = msg_send![effect, setState: 1_i64];
+        let _: () = msg_send![content, setAutoresizingMask: 18_usize];
+        let _: () = msg_send![content, removeFromSuperview];
+        let _: () = msg_send![effect, addSubview: content];
+        let _: () = msg_send![ns_window, setContentView: effect];
+        let _: () = msg_send![ns_window, setOpaque: false];
+        let clear: *mut AnyObject = msg_send![objc2::class!(NSColor), clearColor];
+        let _: () = msg_send![ns_window, setBackgroundColor: clear];
+    }
+}
+
 /// 显示启动台：铺满屏幕并聚焦；隐藏→显示时做整窗淡入。
 pub(crate) fn show_main_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -581,6 +621,7 @@ pub fn run() {
                 install_app_menu(&handle)?;
                 if let Some(window) = app.get_webview_window("main") {
                     apply_launcher_window(&window);
+                    install_visual_effect(&window);
                 }
             }
             Ok(())

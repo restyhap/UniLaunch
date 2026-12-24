@@ -19,7 +19,7 @@ body,
 body {
   margin: 0;
   overflow: hidden;
-  background: #0b1020;
+  background: transparent;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -129,12 +129,30 @@ select:focus-visible {
     linear-gradient(150deg, #090d1f 0%, #1a1844 40%, #3c1f63 70%, #6d2b5e 100%);
 }
 
-[data-wp="graphite"] {
-  --wp-base: #161d2e;
-  --wp-bg: radial-gradient(48% 64% at 16% 14%, rgba(116, 146, 200, 0.46) 0%, rgba(116, 146, 200, 0) 64%),
-    radial-gradient(44% 60% at 86% 20%, rgba(130, 154, 210, 0.28) 0%, rgba(130, 154, 210, 0) 62%),
-    radial-gradient(60% 70% at 50% 104%, rgba(60, 78, 120, 0.5) 0%, rgba(60, 78, 120, 0) 62%),
-    linear-gradient(145deg, #0d1320 0%, #202a40 48%, #333e58 100%);
+[data-wp="frosted"] {
+  /* 透明磨砂：Tauri 窗口透明，桌面由原生 NSVisualEffectView 实时模糊透出；
+     这里只提供透明变量，磨砂雾面与霜纹由 .wallpaper-frost 叠加。 */
+  --wp-base: transparent;
+  --wp-bg: none;
+}
+
+/* 浏览器预览没有原生桌面可透出，用一层模拟桌面渐变承载透明磨砂观感。 */
+.app[data-runtime="web"][data-wp="frosted"] .backdrop {
+  background:
+    radial-gradient(60% 80% at 15% 12%, #7ba7e8 0%, transparent 62%),
+    radial-gradient(55% 70% at 86% 18%, #d49bd1 0%, transparent 64%),
+    linear-gradient(145deg, #536fa8 0%, #8a7bb9 48%, #c18fa0 100%);
+}
+
+[data-wp="frosted"] .wallpaper {
+  background: transparent;
+  filter: none;
+  transform: none;
+}
+
+[data-wp="frosted"] .wallpaper-shade {
+  background: radial-gradient(120% 95% at 50% 42%, rgba(7, 11, 28, 0.06) 0%, rgba(7, 11, 28, 0.2) 60%, rgba(5, 8, 22, 0.42) 100%),
+    linear-gradient(180deg, rgba(5, 9, 24, 0.3) 0%, rgba(5, 9, 24, 0.12) 24%, rgba(5, 9, 24, 0.12) 72%, rgba(5, 9, 24, 0.34) 100%);
 }
 
 /* --------------------------------------------------------------------------
@@ -2276,7 +2294,7 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-.wp-preview {
+ .wp-preview {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -2286,6 +2304,14 @@ select:focus-visible {
   background-size: cover;
   border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 10px rgba(2, 6, 20, 0.25);
+}
+
+.wp-preview[data-wp="frosted"] {
+  background-color: transparent;
+  background-image:
+    radial-gradient(80% 70% at 20% 15%, rgba(255, 255, 255, 0.72), transparent 65%),
+    radial-gradient(60% 70% at 85% 25%, rgba(190, 220, 255, 0.5), transparent 62%),
+    linear-gradient(140deg, #6f8ec4 0%, #a790c8 50%, #d5a3af 100%);
 }
 
 .wp-label {

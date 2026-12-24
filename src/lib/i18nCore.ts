@@ -47,7 +47,7 @@ export type MessageKey =
   | 'category.media' | 'category.social' | 'category.other'
   | 'settings.aria' | 'settings.closeAria' | 'settings.closeTitle'
   | 'settings.appearance' | 'theme' | 'themeHint' | 'theme.system' | 'theme.light' | 'theme.dark'
-  | 'wallpaper' | 'wallpaperHint' | 'wp.aurora' | 'wp.dawn' | 'wp.dusk' | 'wp.graphite'
+  | 'wallpaper' | 'wallpaperHint' | 'wp.aurora' | 'wp.dawn' | 'wp.dusk' | 'wp.frosted'
   | 'blur' | 'blurHint' | 'blurAria' | 'iconSize' | 'iconSizeHint'
   | 'icon.sm' | 'icon.md' | 'icon.lg' | 'showLabels' | 'showLabelsHint' | 'language' | 'languageHint'
   | 'settings.layout' | 'columns' | 'columnsHint' | 'columnsDecrease' | 'columnsIncrease'
@@ -130,7 +130,7 @@ const en: Record<MessageKey, string> = {
   'settings.appearance': 'Appearance', 'theme': 'Theme', 'themeHint': 'Controls brightness of glass surfaces and text',
   'theme.system': 'System', 'theme.light': 'Light', 'theme.dark': 'Dark',
   'wallpaper': 'Wallpaper', 'wallpaperHint': 'Launcher background only; does not change your desktop',
-  'wp.aurora': 'Aurora', 'wp.dawn': 'Dawn', 'wp.dusk': 'Dusk', 'wp.graphite': 'Graphite',
+  'wp.aurora': 'Aurora', 'wp.dawn': 'Dawn', 'wp.dusk': 'Dusk', 'wp.frosted': 'Clear Frost',
   'blur': 'Background blur', 'blurHint': 'Higher values make the wallpaper softer', 'blurAria': 'Background blur strength',
   'iconSize': 'Icon size', 'iconSizeHint': 'Default icon size; icons shrink automatically when you add more rows or columns',
   'icon.sm': 'Small', 'icon.md': 'Medium', 'icon.lg': 'Large',
@@ -307,7 +307,7 @@ const de: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Aurora',
   'wp.dawn': 'Morgendämmerung',
   'wp.dusk': 'Abenddämmerung',
-  'wp.graphite': 'Graphit',
+  'wp.frosted': 'Klarer Frost',
   'blur': 'Hintergrundunschärfe',
   'blurHint': 'Höhere Werte machen das Bild weicher',
   'blurAria': 'Stärke der Hintergrundunschärfe',
@@ -518,7 +518,7 @@ const fr: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Aurore',
   'wp.dawn': 'Aube',
   'wp.dusk': 'Crépuscule',
-  'wp.graphite': 'Graphite',
+  'wp.frosted': 'Givre clair',
   'blur': 'Flou de l’arrière-plan',
   'blurHint': 'Plus la valeur est élevée, plus le fond est doux',
   'blurAria': 'Intensité du flou',
@@ -729,7 +729,7 @@ const es: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Aurora',
   'wp.dawn': 'Amanecer',
   'wp.dusk': 'Atardecer',
-  'wp.graphite': 'Grafito',
+  'wp.frosted': 'Escarcha clara',
   'blur': 'Desenfoque de fondo',
   'blurHint': 'Un valor mayor suaviza el fondo',
   'blurAria': 'Intensidad del desenfoque',
@@ -940,7 +940,7 @@ const it: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Aurora',
   'wp.dawn': 'Alba',
   'wp.dusk': 'Tramonto',
-  'wp.graphite': 'Grafite',
+  'wp.frosted': 'Gelo trasparente',
   'blur': 'Sfocatura sfondo',
   'blurHint': 'Valori più alti rendono lo sfondo più morbido',
   'blurAria': 'Intensità sfocatura sfondo',
@@ -1151,7 +1151,7 @@ const ko: Partial<Record<MessageKey, string>> = {
   'wp.aurora': '오로라',
   'wp.dawn': '새벽',
   'wp.dusk': '황혼',
-  'wp.graphite': '그래파이트',
+  'wp.frosted': '투명 프로스트',
   'blur': '배경 흐림',
   'blurHint': '값이 클수록 배경이 부드러워집니다',
   'blurAria': '배경 흐림 강도',
@@ -1362,7 +1362,7 @@ const ru: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Аврора',
   'wp.dawn': 'Рассвет',
   'wp.dusk': 'Сумерки',
-  'wp.graphite': 'Графит',
+  'wp.frosted': 'Прозрачный иней',
   'blur': 'Размытие фона',
   'blurHint': 'Чем выше значение, тем мягче фон',
   'blurAria': 'Сила размытия фона',
@@ -1573,7 +1573,7 @@ const ptBR: Partial<Record<MessageKey, string>> = {
   'wp.aurora': 'Aurora',
   'wp.dawn': 'Amanhecer',
   'wp.dusk': 'Crepúsculo',
-  'wp.graphite': 'Grafite',
+  'wp.frosted': 'Vidro fosco',
   'blur': 'Desfoque do fundo',
   'blurHint': 'Valores maiores suavizam o fundo',
   'blurAria': 'Intensidade do desfoque',
@@ -1738,7 +1738,7 @@ const zhCN: Record<MessageKey, string> = {
   'settings.appearance': '外观', 'theme': '主题', 'themeHint': '决定玻璃面板与文字的明暗',
   'theme.system': '跟随系统', 'theme.light': '浅色', 'theme.dark': '深色',
   'wallpaper': '壁纸', 'wallpaperHint': '启动台背景，不改变系统桌面',
-  'wp.aurora': '极光', 'wp.dawn': '晨雾', 'wp.dusk': '暮色', 'wp.graphite': '石墨',
+  'wp.aurora': '极光', 'wp.dawn': '晨雾', 'wp.dusk': '暮色', 'wp.frosted': '透明磨砂',
   'blur': '背景磨砂', 'blurHint': '数值越大，壁纸越柔和', 'blurAria': '背景磨砂强度',
   'iconSize': '图标大小', 'iconSizeHint': '默认图标尺寸；手动增加行列时图标会按密度自动缩小以适配',
   'icon.sm': '小', 'icon.md': '中', 'icon.lg': '大',

@@ -109,6 +109,13 @@ async function waitForSettings(page, predicate, message) {
 async function dragTile(page, sourceId, targetId, placement = 'center') {
   const source = page.locator(`[data-tile-id="${sourceId}"]`);
   const target = page.locator(`[data-tile-id="${targetId}"]`);
+  // 等待上一轮实时预览的 FLIP 让位动画结束，避免按动画中的视觉坐标计算落点。
+  await page.waitForFunction(() => {
+    const slots = [...document.querySelectorAll('.pages-slide.is-active .tile-slot')];
+    return slots.every((slot) =>
+      slot.getAnimations().every((animation) => animation.playState !== 'running'),
+    );
+  });
   const sourceBox = await source.boundingBox();
   const targetBox = await target.boundingBox();
   if (!sourceBox || !targetBox) {
@@ -873,6 +880,24 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile-label').length > 0);
     checks += 1;
 
+    const wallpaperLabels = await drawer.locator('.wp-option').allTextContents();
+    ok(
+      wallpaperLabels.length === 4 &&
+        wallpaperLabels.includes('透明磨砂') &&
+        !wallpaperLabels.includes('石墨'),
+      '壁纸应移除石墨并替换为透明磨砂',
+    );
+    await drawer.locator('.wp-option').filter({ hasText: '透明磨砂' }).click();
+    await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'frosted');
+    const frostedBackdrop = await page.locator('.backdrop').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { backgroundColor: style.backgroundColor, backgroundImage: style.backgroundImage };
+    });
+    ok(
+      frostedBackdrop.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        frostedBackdrop.backgroundImage.includes('gradient'),
+      `透明磨砂壁纸应使用透明背景并保留浏览器预览承载层（${JSON.stringify(frostedBackdrop)}）`,
+    );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
     ok(true, '切换壁纸应立即生效');

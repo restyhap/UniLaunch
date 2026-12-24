@@ -43,6 +43,7 @@ describe('i18n infrastructure', () => {
     expect(mergeSettings({ language: 'de' }).language).toBe('de');
     expect(mergeSettings({ language: 'ja' }).language).toBe(DEFAULT_SETTINGS.language);
     expect(mergeSettings({ language: 123 }).language).toBe(DEFAULT_SETTINGS.language);
+    expect(mergeSettings({ wallpaper: 'graphite' }).wallpaper).toBe('frosted');
   });
 
   it('localizes default folder names and auto folder labels from settings.language', () => {

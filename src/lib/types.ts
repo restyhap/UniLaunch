@@ -29,7 +29,7 @@ export interface ScanResult {
 import type { LanguageCode } from './i18nCore';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'graphite';
+export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'frosted';
 export type IconSize = 'sm' | 'md' | 'lg';
 export type SortMode = 'default' | 'name' | 'recent' | 'frequency' | 'custom';
 export type GroupingMode = 'classic' | 'category' | 'flat';

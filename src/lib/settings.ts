@@ -154,7 +154,11 @@ export function mergeSettings(raw: unknown): Settings {
 
   settings.language = pickOne(source.language, LANGUAGE_CODES, settings.language);
   settings.theme = pickOne<ThemeMode>(source.theme, THEMES, settings.theme);
-  settings.wallpaper = pickOne(source.wallpaper, WALLPAPERS, settings.wallpaper);
+  // 旧版「石墨」壁纸已移除，迁移到透明磨砂效果。
+  settings.wallpaper =
+    source.wallpaper === 'graphite'
+      ? 'frosted'
+      : pickOne(source.wallpaper, WALLPAPERS, settings.wallpaper);
   settings.iconSize = pickOne(source.iconSize, ICON_SIZES, settings.iconSize);
   // 旧版本（v1）默认会折叠「实用工具」；v2 迁移为默认全部平铺，用户之后仍可在设置里改回经典。
   settings.grouping =

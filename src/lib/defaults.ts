@@ -19,7 +19,7 @@ export const WALLPAPER_OPTIONS: readonly { value: WallpaperId; labelKey: Message
   { value: 'aurora', labelKey: 'wp.aurora' },
   { value: 'dawn', labelKey: 'wp.dawn' },
   { value: 'dusk', labelKey: 'wp.dusk' },
-  { value: 'graphite', labelKey: 'wp.graphite' },
+  { value: 'frosted', labelKey: 'wp.frosted' },
 ];
 
 export const ICON_SIZE_OPTIONS: readonly { value: IconSize; labelKey: MessageKey }[] = [
@@ -65,7 +65,7 @@ export const CATEGORY_ORDER: readonly Category[] = [
 ];
 
 export const THEMES: readonly ThemeMode[] = ['system', 'light', 'dark'];
-export const WALLPAPERS: readonly WallpaperId[] = ['aurora', 'dawn', 'dusk', 'graphite'];
+export const WALLPAPERS: readonly WallpaperId[] = ['aurora', 'dawn', 'dusk', 'frosted'];
 export const ICON_SIZES: readonly IconSize[] = ['sm', 'md', 'lg'];
 export const GROUPING_MODES: readonly GroupingMode[] = ['classic', 'category', 'flat'];
 export const SORT_MODES: readonly SortMode[] = ['default', 'name', 'recent', 'frequency', 'custom'];

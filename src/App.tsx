@@ -2134,6 +2134,7 @@ export default function App() {
       className={`app ${draggingId !== null ? 'is-dragging-item' : ''}`}
       data-theme={effectiveTheme}
       data-wp={settings.wallpaper}
+      data-runtime={isTauriRuntime() ? 'tauri' : 'web'}
       style={appStyle}
       onDragOver={handleDragOverEvent}
     >
