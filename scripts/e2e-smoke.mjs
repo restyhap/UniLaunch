@@ -278,7 +278,10 @@ async function main() {
       .locator('.pages-slide.is-active .tile')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));
     const cancelBox = await page.locator('[data-tile-id="demo-notion"]').boundingBox();
-    if (!cancelBox) {
+    const cancelIconBox = await page
+      .locator('[data-tile-id="demo-notion"] .tile-icon-wrap')
+      .boundingBox();
+    if (!cancelBox || !cancelIconBox) {
       throw new Error('找不到用于 Esc 取消拖动的 Notion 图块');
     }
     await page.mouse.move(cancelBox.x + cancelBox.width / 2, cancelBox.y + cancelBox.height / 2);
@@ -291,6 +294,15 @@ async function main() {
     ok(
       (await page.locator('.drag-ghost-label').textContent()) === 'Notion',
       '拖动开始后应出现跟随指针的图标浮层并显示应用名',
+    );
+    const ghostIconBox = await page.locator('.drag-ghost-icon').boundingBox();
+    const expectedGhostCenterX = cancelIconBox.x + cancelIconBox.width / 2 + 14;
+    const expectedGhostCenterY = cancelIconBox.y + cancelIconBox.height / 2;
+    ok(
+      ghostIconBox !== null &&
+        Math.abs(ghostIconBox.x + ghostIconBox.width / 2 - expectedGhostCenterX) <= 1.5 &&
+        Math.abs(ghostIconBox.y + ghostIconBox.height / 2 - expectedGhostCenterY) <= 1.5,
+      `拖动浮层应保持源图标中心与抓取偏移，不向下偏移（ghost=${ghostIconBox?.x},${ghostIconBox?.y}）`,
     );
     await page.keyboard.press('Escape');
     await dragGhost.waitFor({ state: 'detached' });
@@ -408,6 +420,19 @@ async function main() {
 
     await customFolderTile.click();
     await page.locator('.folder-modal-card').waitFor();
+    const openFolderAnimation = await page.evaluate(() => {
+      const card = document.querySelector('.folder-modal-card');
+      const animations = card?.getAnimations() ?? [];
+      const frames = animations[0]?.effect?.getKeyframes?.() ?? [];
+      return { count: animations.length, firstTransform: String(frames[0]?.transform ?? '') };
+    });
+    ok(
+      openFolderAnimation.count > 0 &&
+        openFolderAnimation.firstTransform.includes('translate3d') &&
+        openFolderAnimation.firstTransform.includes('scale'),
+      `文件夹弹窗应从源图标位置 FLIP 放大展开（${JSON.stringify(openFolderAnimation)}）`,
+    );
+    await page.waitForTimeout(320);
     ok(
       (await page.locator('.folder-modal-card .tile').count()) === 3 &&
         (await page.locator('.folder-modal-layer').count()) === 1,
@@ -500,11 +525,30 @@ async function main() {
     // 再次打开弹窗（剩 2 个应用），Esc 关闭后焦点回到文件夹图标。
     await customFolderTile.click();
     await page.locator('.folder-modal-card').waitFor();
+    await page.waitForTimeout(320);
     ok(
       (await page.locator('.folder-modal-card .tile').count()) === 2,
       '拖出后文件夹弹窗应只剩 2 个应用',
     );
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() =>
+      document.querySelector('.folder-modal-card')?.classList.contains('is-closing'),
+    );
+    const closeFolderAnimation = await page.evaluate(() => {
+      const card = document.querySelector('.folder-modal-card');
+      const animations = card?.getAnimations() ?? [];
+      const frames = animations[0]?.effect?.getKeyframes?.() ?? [];
+      return {
+        count: animations.length,
+        lastTransform: String(frames[frames.length - 1]?.transform ?? ''),
+      };
+    });
+    ok(
+      closeFolderAnimation.count > 0 &&
+        closeFolderAnimation.lastTransform.includes('translate3d') &&
+        closeFolderAnimation.lastTransform.includes('scale'),
+      `关闭文件夹弹窗应收回到源图标位置（${JSON.stringify(closeFolderAnimation)}）`,
+    );
     await page.locator('.folder-modal-layer').waitFor({ state: 'detached' });
     await page.waitForFunction(
       () =>
@@ -985,6 +1029,127 @@ async function main() {
       () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '2',
     );
     ok(true, '连续两次横向滑动无需长延迟即可依次到第 2、3 页，不连跳也不卡住');
+
+    // ------------------------------------------------------------------
+    // 13. 多选批量拖动（⌘ 点击多选 → 拖动浮层数量徽标 → 批量换位）
+    // ------------------------------------------------------------------
+    await page.locator('button[aria-label="第 1 页"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '0',
+    );
+    const selectableTiles = page.locator('.pages-slide.is-active .tile[data-kind="app"]');
+    const selectionOrderBefore = await selectableTiles.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-tile-id') ?? ''),
+    );
+    await selectableTiles.nth(0).click({ modifiers: ['Meta'] });
+    await selectableTiles.nth(1).click({ modifiers: ['Meta'] });
+    await page.waitForFunction(() => document.querySelectorAll('.tile.is-selected').length === 2);
+    ok(
+      ((await page.locator('.footer-selection-hint').textContent()) ?? '').includes('已选择 2 项'),
+      '⌘ 点击应能多选两个应用，并在底栏显示已选择数量',
+    );
+    const batchSourceId = selectionOrderBefore[0];
+    const batchTargetId = selectionOrderBefore[4];
+    const batchSourceBox = await page
+      .locator(`.pages-slide.is-active [data-tile-id="${batchSourceId}"]`)
+      .boundingBox();
+    const batchTargetBox = await page
+      .locator(`.pages-slide.is-active [data-tile-id="${batchTargetId}"]`)
+      .boundingBox();
+    if (!batchSourceBox || !batchTargetBox) {
+      throw new Error('找不到批量拖动的源/目标图块');
+    }
+    await page.mouse.move(
+      batchSourceBox.x + batchSourceBox.width / 2,
+      batchSourceBox.y + batchSourceBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(batchSourceBox.x + batchSourceBox.width / 2 + 10, batchSourceBox.y + batchSourceBox.height / 2, {
+      steps: 3,
+    });
+    await page.mouse.move(
+      batchTargetBox.x + batchTargetBox.width * 0.88,
+      batchTargetBox.y + batchTargetBox.height * 0.4,
+      { steps: 3 },
+    );
+    await page.locator('.drag-ghost-count').waitFor();
+    ok(
+      (await page.locator('.drag-ghost-count').textContent()) === '2',
+      '多选拖动时浮层应显示数量徽标 2',
+    );
+    await page
+      .locator(`.pages-slide.is-active .tile-slot.is-drop-after [data-tile-id="${batchTargetId}"]`)
+      .waitFor();
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelectorAll('.tile.is-selected').length === 0);
+    const batchOrderAfter = await selectableTiles.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-tile-id') ?? ''),
+    );
+    const batchTargetIndex = batchOrderAfter.indexOf(batchTargetId);
+    ok(
+      batchTargetIndex >= 0 &&
+        batchOrderAfter[batchTargetIndex + 1] === selectionOrderBefore[0] &&
+        batchOrderAfter[batchTargetIndex + 2] === selectionOrderBefore[1],
+      '批量拖动应保持相对顺序，把两个选中应用一起移动到目标之后',
+    );
+
+    // ------------------------------------------------------------------
+    // 14. 拖拽边缘自动翻页 + 跨页拖放
+    // ------------------------------------------------------------------
+    await page.locator('button[aria-label="第 1 页"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '0',
+    );
+    const edgeSourceTiles = page.locator('.pages-slide.is-active .tile[data-kind="app"]');
+    const edgeSourceId = await edgeSourceTiles.first().getAttribute('data-tile-id');
+    const edgeSourceBox = await edgeSourceTiles.first().boundingBox();
+    if (!edgeSourceId || !edgeSourceBox) {
+      throw new Error('找不到边缘自动翻页测试的源图块');
+    }
+    await page.mouse.move(
+      edgeSourceBox.x + edgeSourceBox.width / 2,
+      edgeSourceBox.y + edgeSourceBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(edgeSourceBox.x + edgeSourceBox.width / 2 + 10, edgeSourceBox.y + edgeSourceBox.height / 2, {
+      steps: 3,
+    });
+    await page.mouse.move(1420, 430, { steps: 6 });
+    await page.locator('.drag-edge-indicator.is-next').waitFor();
+    await page.waitForFunction(
+      () => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === '1',
+    );
+    ok(true, '拖动到右侧边缘停留后应自动翻到下一页并显示翻页提示');
+    // 等待整页弹簧到位后再取新页目标坐标，避免使用离屏的过渡中坐标。
+    await page.waitForTimeout(720);
+    const nextPageTiles = page.locator('.pages-slide.is-active .tile[data-kind="app"]');
+    const crossPageTargetId = await nextPageTiles.nth(2).getAttribute('data-tile-id');
+    const crossPageTargetBox = await nextPageTiles.nth(2).boundingBox();
+    if (!crossPageTargetId || !crossPageTargetBox) {
+      throw new Error('找不到跨页拖放目标');
+    }
+    await page.mouse.move(
+      crossPageTargetBox.x + crossPageTargetBox.width * 0.16,
+      crossPageTargetBox.y + crossPageTargetBox.height * 0.4,
+      { steps: 4 },
+    );
+    await page
+      .locator(
+        `.pages-slide.is-active .tile-slot.is-drop-before [data-tile-id="${crossPageTargetId}"]`,
+      )
+      .waitFor();
+    await page.mouse.up();
+    await page.waitForFunction(
+      ({ sourceId }) => {
+        const active = document.querySelector('.pages-slide.is-active');
+        return (
+          active?.getAttribute('data-page') === '1' &&
+          active.querySelector(`[data-tile-id="${sourceId}"]`) !== null
+        );
+      },
+      { sourceId: edgeSourceId },
+    );
+    ok(true, '自动翻页后可跨页拖放，源应用落到新页目标之前');
 
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);
 

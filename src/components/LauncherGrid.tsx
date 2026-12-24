@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { FolderPlus } from 'lucide-react';
 import type { FolderItem } from '../lib/catalog';
@@ -49,6 +50,16 @@ interface LauncherGridProps {
   onDragPointerMove?: (clientX: number, clientY: number, hasTileTarget: boolean) => void;
   /** 在空白处松开（文件夹弹窗用于拖出应用）。 */
   onDropOutside?: (source: GridEntry, clientX: number, clientY: number) => void;
+  /** 主界面多选集合；文件夹弹窗/搜索传入 undefined 即禁用多选。 */
+  selectedIds?: ReadonlySet<string>;
+  draggingIds?: ReadonlySet<string>;
+  draggingCount?: number;
+  /** 多选里包含文件夹时禁用合并。 */
+  allowCombine?: boolean;
+  /** 自动翻页后让源网格清空旧落点。 */
+  dragResetSignal?: number;
+  onToggleSelect?: (entry: GridEntry) => void;
+  resolveExternalEntry?: (id: string) => GridEntry | null;
 }
 
 type SideMode = 'before' | 'after';
@@ -62,10 +73,15 @@ interface DragSession {
   lastY: number;
   active: boolean;
   targetId: string | null;
+  targetEntry: GridEntry | null;
   mode: DropMode | null;
   /** 当前指针所在的目标与原始分区（用于合并吸附停留判定）。 */
   hoverTargetId: string | null;
+  hoverTargetEntry: GridEntry | null;
   hoverRawMode: DropMode | null;
+  /** 按下时指针相对源图标中心的偏移：浮层保持图标原位跟随，不向下跳。 */
+  grabOffsetX: number;
+  grabOffsetY: number;
   /** 已满足中央停留时间、合并模式已吸附的目标。 */
   combineArmedTargetId: string | null;
   combineTimer: number | null;
@@ -107,6 +123,13 @@ export function LauncherGrid({
   combineEnabled = true,
   onDragPointerMove,
   onDropOutside,
+  selectedIds,
+  draggingIds,
+  draggingCount = 1,
+  allowCombine = true,
+  dragResetSignal = 0,
+  onToggleSelect,
+  resolveExternalEntry,
 }: LauncherGridProps) {
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
@@ -131,6 +154,7 @@ export function LauncherGrid({
   const notifyTarget = (drag: DragSession, target: GridEntry, mode: DropMode): void => {
     if (drag.targetId !== target.id || drag.mode !== mode) {
       drag.targetId = target.id;
+      drag.targetEntry = target;
       drag.mode = mode;
       onDragOverRef.current(target, mode);
     }
@@ -148,7 +172,7 @@ export function LauncherGrid({
       if (drag.hoverTargetId !== targetId || drag.hoverRawMode !== 'combine') {
         return;
       }
-      const target = entriesRef.current.find((entry) => entry.id === targetId);
+      const target = drag.hoverTargetEntry ?? entriesRef.current.find((entry) => entry.id === targetId);
       if (!target) {
         return;
       }
@@ -157,18 +181,34 @@ export function LauncherGrid({
     }, COMBINE_HOVER_MS);
   };
 
-  const positionGhost = (clientX: number, clientY: number): void => {
+  const positionGhost = (drag: DragSession, clientX: number, clientY: number): void => {
     const ghost = ghostRef.current;
     if (ghost) {
-      ghost.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
+      // 锚点是源图标中心：保持按下时的抓取偏移，拖动中图标不会从原位置向下跳。
+      ghost.style.transform = `translate3d(${clientX - drag.grabOffsetX}px, ${clientY - drag.grabOffsetY}px, 0)`;
     }
   };
 
   useEffect(() => {
     if (ghostEntry && dragRef.current) {
-      positionGhost(dragRef.current.lastX, dragRef.current.lastY);
+      positionGhost(dragRef.current, dragRef.current.lastX, dragRef.current.lastY);
     }
   }, [ghostEntry]);
+
+  useEffect(() => {
+    const drag = dragRef.current;
+    if (!drag || !drag.active) {
+      return;
+    }
+    clearCombineTimer(drag);
+    drag.targetId = null;
+    drag.targetEntry = null;
+    drag.mode = null;
+    drag.hoverTargetId = null;
+    drag.hoverTargetEntry = null;
+    drag.hoverRawMode = null;
+    drag.combineArmedTargetId = null;
+  }, [dragResetSignal]);
 
   // 每次新的 pointerdown 清除上一次拖拽可能遗留的点击抑制；拖拽结束后的合成 click 仍会被吞掉。
   useEffect(() => {
@@ -220,6 +260,8 @@ export function LauncherGrid({
       return;
     }
     suppressClickRef.current = false;
+    const iconElement = event.currentTarget.querySelector<HTMLElement>('.tile-icon-wrap');
+    const iconRect = iconElement?.getBoundingClientRect();
     dragRef.current = {
       pointerId: event.pointerId,
       source: entry,
@@ -229,12 +271,16 @@ export function LauncherGrid({
       lastY: event.clientY,
       active: false,
       targetId: null,
+      targetEntry: null,
       mode: null,
       hoverTargetId: null,
+      hoverTargetEntry: null,
       hoverRawMode: null,
       combineArmedTargetId: null,
       combineTimer: null,
       dragElement: event.currentTarget,
+      grabOffsetX: iconRect ? event.clientX - (iconRect.left + iconRect.width / 2) : 0,
+      grabOffsetY: iconRect ? event.clientY - (iconRect.top + iconRect.height / 2) : 0,
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -262,23 +308,35 @@ export function LauncherGrid({
       onDragStart(drag.source);
     }
     event.preventDefault();
-    positionGhost(event.clientX, event.clientY);
+    positionGhost(drag, event.clientX, event.clientY);
     const gridElement = event.currentTarget.closest('.launcher-grid');
     const element = document.elementFromPoint(event.clientX, event.clientY);
     const tileElement =
       element instanceof Element ? element.closest<HTMLElement>('.tile[data-tile-id]') : null;
     const inSameGrid = tileElement?.closest('.launcher-grid') === gridElement;
-    const targetId = inSameGrid ? tileElement?.dataset.tileId ?? null : null;
-    const targetEntry =
-      targetId && targetId !== drag.source.id
-        ? entriesRef.current.find((entry) => entry.id === targetId) ?? null
-        : null;
+    const targetId = tileElement?.dataset.tileId ?? null;
+    let targetEntry: GridEntry | null = null;
+    if (targetId && targetId !== drag.source.id && !draggingIds?.has(targetId)) {
+      if (inSameGrid) {
+        targetEntry = entriesRef.current.find((entry) => entry.id === targetId) ?? null;
+      } else if (resolveExternalEntry) {
+        // 自动翻页后指针捕获仍在源页；允许命中当前活动主分页里的另一张网格。
+        const slide = tileElement?.closest<HTMLElement>('.pages-slide');
+        const activeMainGrid =
+          slide?.classList.contains('is-active') === true &&
+          tileElement?.closest('.folder-modal-card') === null;
+        if (activeMainGrid) {
+          targetEntry = resolveExternalEntry(targetId);
+        }
+      }
+    }
 
     if (targetEntry && tileElement) {
       const rect = tileElement.getBoundingClientRect();
       const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
       const canCombine =
         drag.source.kind === 'app' &&
+        allowCombine &&
         combineEnabled &&
         (targetEntry.kind === 'app' ||
           (targetEntry.kind === 'folder' && targetEntry.folder?.custom === true));
@@ -286,8 +344,11 @@ export function LauncherGrid({
       if (drag.hoverTargetId !== targetEntry.id) {
         clearCombineTimer(drag);
         drag.hoverTargetId = targetEntry.id;
+        drag.hoverTargetEntry = targetEntry;
         drag.hoverRawMode = null;
         drag.combineArmedTargetId = null;
+      } else {
+        drag.hoverTargetEntry = targetEntry;
       }
 
       let mode: DropMode;
@@ -324,10 +385,12 @@ export function LauncherGrid({
 
     clearCombineTimer(drag);
     drag.hoverTargetId = null;
+    drag.hoverTargetEntry = null;
     drag.hoverRawMode = null;
     drag.combineArmedTargetId = null;
     if (drag.targetId !== null) {
       drag.targetId = null;
+      drag.targetEntry = null;
       drag.mode = null;
       onDragLeave();
     }
@@ -353,9 +416,7 @@ export function LauncherGrid({
       return;
     }
     event.preventDefault();
-    const target = drag.targetId
-      ? entriesRef.current.find((entry) => entry.id === drag.targetId) ?? null
-      : null;
+    const target = drag.targetEntry;
     if (commit && target && drag.mode) {
       onDrop(target, drag.mode);
     } else if (commit && onDropOutside) {
@@ -365,15 +426,18 @@ export function LauncherGrid({
     }
   };
 
-  const handleTileClick = (entry: GridEntry): void => {
+  const handleTileClick = (entry: GridEntry, event: MouseEvent<HTMLDivElement>): void => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
     }
+    if ((event.metaKey || event.ctrlKey) && onToggleSelect) {
+      event.preventDefault();
+      onToggleSelect(entry);
+      return;
+    }
     onActivate(entry);
   };
-
-  const ghostIconSize = Math.max(52, Math.min(layout.icon, 72));
 
   return (
     <>
@@ -392,6 +456,10 @@ export function LauncherGrid({
           const activeDropMode = isDropTarget ? dropTarget.mode : null;
           const isLaunching =
             launchingId !== null && entry.kind === 'app' && entry.app?.id === launchingId;
+          const isSelected = selectedIds?.has(entry.id) === true;
+          const isDraggingTile =
+            draggingId !== null &&
+            (draggingIds ? draggingIds.has(entry.id) : draggingId === entry.id);
           const slotStyle: CssVars = { '--i': Math.min(index, 12) };
           const label =
             entry.kind === 'folder'
@@ -408,20 +476,21 @@ export function LauncherGrid({
             >
               <div
                 className={`tile ${canDrag ? 'is-draggable' : ''} ${
-                  draggingId === entry.id ? 'is-dragging' : ''
-                }`}
+                  isDraggingTile ? 'is-dragging' : ''
+                } ${isSelected ? 'is-selected' : ''}`}
                 role="button"
                 tabIndex={0}
                 data-grid-index={index}
                 data-tile-id={entry.id}
                 data-kind={entry.kind}
                 aria-label={label}
+                aria-pressed={isSelected ? true : undefined}
                 title={entry.badge ? `${entry.label} · ${entry.badge}` : entry.label}
                 onPointerDown={(event) => beginPointerDrag(event, entry, canDrag)}
                 onPointerMove={movePointerDrag}
                 onPointerUp={(event) => endPointerDrag(event, true)}
                 onPointerCancel={(event) => endPointerDrag(event, false)}
-                onClick={() => handleTileClick(entry)}
+                onClick={(event) => handleTileClick(entry, event)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -459,25 +528,31 @@ export function LauncherGrid({
           );
         })}
       </div>
-      {ghostEntry ? (
-        <div
-          ref={ghostRef}
-          className="drag-ghost"
-          aria-hidden="true"
-          style={{ '--ghost-icon': `${ghostIconSize}px` } as CssVars}
-        >
-          <div className="drag-ghost-card">
-            <span className="drag-ghost-icon">
-              {ghostEntry.kind === 'folder' && ghostEntry.folder ? (
-                <FolderGlyph folder={ghostEntry.folder} />
-              ) : ghostEntry.app ? (
-                <AppGlyph app={ghostEntry.app} />
-              ) : null}
-            </span>
-            <span className="drag-ghost-label">{ghostEntry.label}</span>
-          </div>
-        </div>
-      ) : null}
+      {ghostEntry
+        ? createPortal(
+            <div
+              ref={ghostRef}
+              className={`drag-ghost ${draggingCount > 1 ? 'is-multi' : ''}`}
+              aria-hidden="true"
+              style={{ '--ghost-icon': `${layout.icon}px` } as CssVars}
+            >
+              <div className="drag-ghost-card">
+                <span className="drag-ghost-icon">
+                  {ghostEntry.kind === 'folder' && ghostEntry.folder ? (
+                    <FolderGlyph folder={ghostEntry.folder} />
+                  ) : ghostEntry.app ? (
+                    <AppGlyph app={ghostEntry.app} />
+                  ) : null}
+                </span>
+                <span className="drag-ghost-label">{ghostEntry.label}</span>
+                {draggingCount > 1 ? (
+                  <span className="drag-ghost-count">{draggingCount}</span>
+                ) : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
