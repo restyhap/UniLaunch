@@ -74,6 +74,9 @@ pub fn scan(cache_root: &Path) -> Result<Catalog, String> {
             pending.push(app);
         }
     }
+    // 第三方应用也尽量使用中文/本地化名称；多个应用本地化后同名时，
+    // 保留最贴近默认名称的那个为基名，其余用默认名差异后缀区分（如 WeChat-SIP → 微信 SIP）。
+    resolve_localized_name_collisions(&mut pending);
 
     generate_icons(&dir, &pending);
 
@@ -281,6 +284,106 @@ fn read_localized_names(resources: &Path) -> HashMap<String, String> {
     names
 }
 
+fn suffix_tokens(value: &str, primary_lower: &str) -> Vec<String> {
+    let lower = value.to_lowercase();
+    let remainder = if !primary_lower.is_empty() && lower.starts_with(primary_lower) {
+        &value[primary_lower.len()..]
+    } else {
+        value
+    };
+    let generic = [
+        "export", "app", "copy", "backup", "beta", "release", "mac", "macos", "for", "the",
+        "edition", "client",
+    ];
+    let mut tokens = Vec::new();
+    for token in remainder.split(|ch: char| ch.is_whitespace() || matches!(ch, '-' | '_' | '.' | '/')) {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if generic.contains(&trimmed.to_lowercase().as_str()) {
+            continue;
+        }
+        tokens.push(trimmed.to_string());
+    }
+    tokens
+}
+
+fn distinct_localized_suffix(entry: &AppEntry, primary_name: &str) -> String {
+    let primary_lower = primary_name.to_lowercase();
+    let mut tokens = suffix_tokens(&entry.name, &primary_lower);
+    if tokens.is_empty() {
+        if let Some(bundle_id) = entry.bundle_id.as_deref() {
+            let tail = bundle_id.rsplit('.').next().unwrap_or("").trim();
+            if !tail.is_empty() && !tail.eq_ignore_ascii_case(primary_lower.as_str()) {
+                tokens.push(tail.to_string());
+            }
+        }
+    }
+    if tokens.is_empty() {
+        let parent = Path::new(&entry.path)
+            .parent()
+            .and_then(|dir| dir.file_name())
+            .map(|name| name.to_string_lossy().trim().to_string())
+            .unwrap_or_default();
+        if !parent.is_empty() && parent != "Applications" && parent != "System" {
+            tokens.push(parent);
+        }
+    }
+    if tokens.is_empty() {
+        return "2".to_string();
+    }
+    tokens.join(" ")
+}
+
+/// 对每种语言分别处理本地化显示名冲突：默认名称更短/系统应用优先保留基名，
+/// 其余应用从默认名称差异（或 bundle id/父目录）取后缀，例如 WeChat-SIP → “微信 SIP”。
+fn resolve_localized_name_collisions(pending: &mut [PendingApp]) {
+    use std::collections::BTreeMap;
+    for (code, _) in LANGUAGE_LOCALES {
+        let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (index, app) in pending.iter().enumerate() {
+            if let Some(localized) = app.entry.localized_names.get(*code) {
+                let base = localized.trim();
+                if !base.is_empty() {
+                    groups.entry(base.to_string()).or_default().push(index);
+                }
+            }
+        }
+        for (base, mut indices) in groups {
+            if indices.len() < 2 {
+                continue;
+            }
+            indices.sort_by(|&left, &right| {
+                let a = &pending[left].entry;
+                let b = &pending[right].entry;
+                (if a.is_system { 0 } else { 1 })
+                    .cmp(&(if b.is_system { 0 } else { 1 }))
+                    .then_with(|| a.name.chars().count().cmp(&b.name.chars().count()))
+                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                    .then_with(|| a.path.cmp(&b.path))
+            });
+            let primary_name = pending[indices[0]].entry.name.clone();
+            let mut used: Vec<String> = vec![base.clone()];
+            for index in indices.into_iter().skip(1) {
+                let entry = &pending[index].entry;
+                let suffix = distinct_localized_suffix(entry, &primary_name);
+                let mut candidate = format!("{base} {suffix}");
+                let mut counter = 2;
+                while used.iter().any(|name| name == &candidate) {
+                    candidate = format!("{base} {suffix} {counter}");
+                    counter += 1;
+                }
+                used.push(candidate.clone());
+                pending[index]
+                    .entry
+                    .localized_names
+                    .insert((*code).to_string(), candidate);
+            }
+        }
+    }
+}
+
 fn read_bundle(bundle: &Path) -> Option<PendingApp> {
     let info_path = bundle.join("Contents/Info.plist");
     let info = Value::from_file(&info_path).ok()?;
@@ -324,13 +427,8 @@ fn read_bundle(bundle: &Path) -> Option<PendingApp> {
             .as_deref()
             .map(|id| id.starts_with("com.apple."))
             .unwrap_or(false);
-    // 只对系统自带应用做名称本地化；第三方安装的应用保留 bundle 默认名称，
-    // 避免如 WeChat.app 与自定义/导出版 WeChat-SIP.app 同时变成同名“微信”。
-    let localized_names = if is_system {
-        read_localized_names(&resources)
-    } else {
-        HashMap::new()
-    };
+    // 所有应用都读取 bundle 本地化名称（尽量中文名）；重名冲突在扫描结束后统一消歧。
+    let localized_names = read_localized_names(&resources);
 
     let id = make_id(&format!("macos:{path_string}"));
     let stamp = fs::metadata(&info_path)
@@ -638,31 +736,44 @@ mod localization_tests {
     }
 
     #[test]
-    fn third_party_bundles_keep_default_bundle_names() {
-        let mut checked = 0;
-        let mut bundle_paths = vec![PathBuf::from("/Applications/WeChat.app")];
-        if let Some(home) = dirs::home_dir() {
-            bundle_paths.push(home.join("Applications/WeChat-SIP.app"));
-        }
-        let mut names = Vec::new();
-        for path in bundle_paths {
-            if !path.join("Contents/Info.plist").is_file() {
-                continue;
+    fn localized_names_disambiguate_duplicate_wechat_titles() {
+        let mut pending = Vec::new();
+        let mut primary_path = None;
+        let mut sip_path = None;
+        for path in [PathBuf::from("/Applications/WeChat.app")] {
+            if let Some(app) = read_bundle(&path) {
+                primary_path = Some(path);
+                pending.push(app);
             }
-            let Some(app) = read_bundle(&path) else {
-                continue;
-            };
-            assert!(!app.entry.is_system, "{} 不应被识别为系统应用", path.display());
-            assert!(
-                app.entry.localized_names.is_empty(),
-                "第三方应用 {} 不应覆盖本地化名称",
-                path.display()
-            );
-            names.push(app.entry.name);
-            checked += 1;
         }
-        if checked >= 2 {
-            assert_ne!(names[0], names[1], "两个微信应用应保留各自不同的默认名称");
+        if let Some(home) = dirs::home_dir() {
+            let path = home.join("Applications/WeChat-SIP.app");
+            if let Some(app) = read_bundle(&path) {
+                sip_path = Some(path);
+                pending.push(app);
+            }
         }
+        if pending.len() < 2 {
+            return;
+        }
+        resolve_localized_name_collisions(&mut pending);
+        let primary = pending
+            .iter()
+            .find(|app| app.entry.name == "WeChat")
+            .expect("找到 WeChat.app");
+        let sip = pending
+            .iter()
+            .find(|app| app.entry.name == "WeChat SIP Export")
+            .expect("找到 WeChat-SIP.app");
+        assert_eq!(
+            primary.entry.localized_names.get("zh-CN").map(String::as_str),
+            Some("微信")
+        );
+        assert_eq!(
+            sip.entry.localized_names.get("zh-CN").map(String::as_str),
+            Some("微信 SIP")
+        );
+        assert!(!primary.entry.is_system);
+        assert!(!sip.entry.is_system);
     }
 }

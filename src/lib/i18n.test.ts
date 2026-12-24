@@ -75,20 +75,22 @@ describe('i18n infrastructure', () => {
     expect(searchCatalog(viewZh, zh, '代码').length).toBe(1);
     expect(searchCatalog(viewZh, zh, 'visual studio').length).toBe(1);
 
-    // 第三方应用即使 bundle 内有本地化名称，也保留默认名称，避免两个微信同名。
+    // 第三方应用尽量显示中文/本地化名；重名由后端消歧为“微信”和“微信 SIP”。
     const thirdPartyWeChat: AppEntry = {
       ...SAMPLE_APP,
       id: 'third-party-wechat',
       name: 'WeChat SIP Export',
       isSystem: false,
-      localizedNames: { 'zh-CN': '微信' },
+      localizedNames: { 'zh-CN': '微信 SIP', en: 'WeChat SIP Export' },
     };
     const realWeChat: AppEntry = {
       ...thirdPartyWeChat,
       id: 'real-wechat',
       name: 'WeChat',
+      localizedNames: { 'zh-CN': '微信', en: 'WeChat' },
     };
-    expect(displayName(thirdPartyWeChat, zh)).toBe('WeChat SIP Export');
-    expect(displayName(realWeChat, zh)).toBe('WeChat');
+    expect(displayName(thirdPartyWeChat, zh)).toBe('微信 SIP');
+    expect(displayName(realWeChat, zh)).toBe('微信');
+    expect(displayName(thirdPartyWeChat, en)).toBe('WeChat SIP Export');
   });
 });
