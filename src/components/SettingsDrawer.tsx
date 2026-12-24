@@ -10,6 +10,8 @@ import {
   WALLPAPER_OPTIONS,
 } from '../lib/defaults';
 import { formatHotkey, modifierKeyLabel, platformLabel } from '../lib/format';
+import { LANGUAGE_OPTIONS } from '../lib/i18nCore';
+import { useI18n } from '../lib/i18n';
 import {
   ICON_PX,
   MAX_COLUMNS,
@@ -139,12 +141,13 @@ export function SettingsDrawer({
   onSystemGestureRestore,
   onOpenTrackpadSettings,
 }: SettingsDrawerProps) {
+  const { t, locale } = useI18n();
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [hotkeyBusy, setHotkeyBusy] = useState(false);
   const platform = runtime?.platform;
   const activeHotkey = runtime?.hotkey ?? null;
-  const grouping = GROUPING_OPTIONS.find((option) => option.value === settings.grouping);
+  const groupingOption = GROUPING_OPTIONS.find((option) => option.value === settings.grouping);
   const isDemo = platform === 'web';
   const isMacos = platform === 'macos';
   const currentColumns = settings.columns === 'auto' ? layout.cols : settings.columns;
@@ -164,33 +167,36 @@ export function SettingsDrawer({
   let gestureDetail = '';
   if (!settings.gestureEnabled) {
     gestureTone = 'idle';
-    gestureTitle = '已关闭';
-    gestureDetail = '开启后四指收缩显示 UniLaunch，并自动屏蔽系统默认四指手势。';
+    gestureTitle = t('gesture.off');
+    gestureDetail = t('gesture.offDetail');
   } else if (gestureStatus === null) {
     gestureTone = 'idle';
-    gestureTitle = '正在检测监听状态…';
+    gestureTitle = t('gesture.detecting');
   } else if (!gestureStatus.supported) {
     gestureTone = 'bad';
-    gestureTitle = '当前系统不支持';
-    gestureDetail = gestureStatus.lastError ?? '未找到触控板多点触控接口。';
+    gestureTitle = t('gesture.unsupported');
+    gestureDetail = gestureStatus.lastError ?? t('gesture.unsupportedDetail');
   } else if (gestureStatus.permission !== 'granted') {
     gestureTone = 'warn';
-    gestureTitle = '尚未授予辅助功能权限';
+    gestureTitle = t('gesture.noPermission');
     gestureDetail = gestureStatus.running
-      ? '监听已启动，但 macOS 可能拦截原始触控板数据；请授权辅助功能后重试。'
-      : 'macOS 需要辅助功能权限才能可靠读取触控板手势。';
+      ? t('gesture.noPermissionRunning')
+      : t('gesture.noPermissionDetail');
   } else if (gestureStatus.running) {
     gestureTone = 'ok';
-    gestureTitle = `运行中 · ${gestureStatus.devices} 个触控板设备`;
+    gestureTitle = t('gesture.running', { devices: gestureStatus.devices });
     gestureDetail =
       gestureStatus.framesSeen > 0
-        ? `已收到 ${gestureStatus.framesSeen} 帧触控板数据；在任意界面四指收缩显示 UniLaunch（张开隐藏暂未启用）。`
-        : '等待第一次触控板输入；在任意界面四指收缩显示 UniLaunch（张开隐藏暂未启用）。';
+        ? t('gesture.frames', { frames: gestureStatus.framesSeen })
+        : t('gesture.awaiting');
   } else {
     gestureTone = 'bad';
-    gestureTitle = '监听未运行';
-    gestureDetail = gestureStatus.lastError ?? '触控板监听启动失败，可尝试重新检测或重启应用。';
+    gestureTitle = t('gesture.notRunning');
+    gestureDetail = gestureStatus.lastError ?? t('gesture.notRunningDetail');
   }
+  const themeOptions = THEME_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }));
+  const iconSizeOptions = ICON_SIZE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }));
+  const separator = locale === 'zh-CN' || locale === 'ko' ? '、' : ', ';
 
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -273,15 +279,15 @@ export function SettingsDrawer({
           <div>
             <p className="eyebrow">UniLaunch</p>
             <h2 id="settings-drawer-title" className="drawer-title">
-              设置
+              {t('settings.aria')}
             </h2>
           </div>
           <button
             ref={closeRef}
             type="button"
             className="icon-button"
-            aria-label="关闭设置"
-            title="关闭设置 (Esc)"
+            aria-label={t('settings.closeAria')}
+            title={t('settings.closeTitle')}
             onClick={onClose}
           >
             <X size={18} aria-hidden="true" />
@@ -291,27 +297,52 @@ export function SettingsDrawer({
         <div className="drawer-body">
           <section className="settings-section" aria-labelledby="sec-appearance">
             <h3 id="sec-appearance" className="section-label">
-              外观
+              {t('settings.appearance')}
             </h3>
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">主题</span>
-                <span className="setting-hint">决定玻璃面板与文字的明暗</span>
+                <span className="setting-name">{t('language')}</span>
+                <span className="setting-hint">{t('languageHint')}</span>
+              </div>
+              <SelectShell>
+                <select
+                  className="select"
+                  aria-label={t('language')}
+                  value={settings.language}
+                  onChange={(event) => {
+                    const next = LANGUAGE_OPTIONS.find((option) => option.value === event.target.value);
+                    if (next) {
+                      onChange((previous) => ({ ...previous, language: next.value }));
+                    }
+                  }}
+                >
+                  {LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </SelectShell>
+            </div>
+            <div className="setting-item">
+              <div className="setting-meta">
+                <span className="setting-name">{t('theme')}</span>
+                <span className="setting-hint">{t('themeHint')}</span>
               </div>
               <Segmented
-                ariaLabel="主题"
+                ariaLabel={t('theme')}
                 value={settings.theme}
-                options={THEME_OPTIONS}
+                options={themeOptions}
                 onChange={(value: ThemeMode) => onChange((previous) => ({ ...previous, theme: value }))}
               />
             </div>
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">壁纸</span>
-                <span className="setting-hint">启动台背景，不改变系统桌面</span>
+                <span className="setting-name">{t('wallpaper')}</span>
+                <span className="setting-hint">{t('wallpaperHint')}</span>
               </div>
-              <div className="wp-grid" role="group" aria-label="壁纸">
+              <div className="wp-grid" role="group" aria-label={t('wallpaper')}>
                 {WALLPAPER_OPTIONS.map((option) => {
                   const active = settings.wallpaper === option.value;
                   return (
@@ -323,7 +354,7 @@ export function SettingsDrawer({
                       onClick={() => onChange((previous) => ({ ...previous, wallpaper: option.value }))}
                     >
                       <span className="wp-preview" data-wp={option.value} aria-hidden="true" />
-                      <span className="wp-label">{option.label}</span>
+                      <span className="wp-label">{t(option.labelKey)}</span>
                     </button>
                   );
                 })}
@@ -332,8 +363,8 @@ export function SettingsDrawer({
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">背景磨砂</span>
-                <span className="setting-hint">数值越大，壁纸越柔和</span>
+                <span className="setting-name">{t('blur')}</span>
+                <span className="setting-hint">{t('blurHint')}</span>
               </div>
               <div className="range-row">
                 <input
@@ -344,7 +375,7 @@ export function SettingsDrawer({
                   step={1}
                   value={settings.backgroundBlur}
                   style={rangeStyle}
-                  aria-label="背景磨砂强度"
+                  aria-label={t('blurAria')}
                   onChange={(event) =>
                     onChange((previous) => ({
                       ...previous,
@@ -358,24 +389,24 @@ export function SettingsDrawer({
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">图标大小</span>
-                <span className="setting-hint">默认图标尺寸；手动增加行列时图标会按密度自动缩小以适配</span>
+                <span className="setting-name">{t('iconSize')}</span>
+                <span className="setting-hint">{t('iconSizeHint')}</span>
               </div>
               <Segmented
-                ariaLabel="图标大小"
+                ariaLabel={t('iconSize')}
                 value={settings.iconSize}
-                options={ICON_SIZE_OPTIONS}
+                options={iconSizeOptions}
                 onChange={(value: IconSize) => onChange((previous) => ({ ...previous, iconSize: value }))}
               />
             </div>
 
             <div className="setting-item is-inline">
               <div className="setting-meta">
-                <span className="setting-name">显示应用名称</span>
-                <span className="setting-hint">关闭后只显示图标，悬停仍可查看名称</span>
+                <span className="setting-name">{t('showLabels')}</span>
+                <span className="setting-hint">{t('showLabelsHint')}</span>
               </div>
               <Switch
-                label="显示应用名称"
+                label={t('showLabels')}
                 checked={settings.showLabels}
                 onChange={(next) => onChange((previous) => ({ ...previous, showLabels: next }))}
               />
@@ -384,40 +415,39 @@ export function SettingsDrawer({
 
           <section className="settings-section" aria-labelledby="sec-layout">
             <h3 id="sec-layout" className="section-label">
-              布局
+              {t('settings.layout')}
             </h3>
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">每行应用数</span>
+                <span className="setting-name">{t('columns')}</span>
                 <span className="setting-hint">
-                  默认自动（当前 {layout.cols} 个）；可手动设为 {MIN_COLUMNS}–{MAX_COLUMNS} 个，超过默认的 8
-                  个时图标会自动缩小以适配窗口。
+                  {t('columnsHint', { cols: layout.cols, min: MIN_COLUMNS, max: MAX_COLUMNS })}
                 </span>
               </div>
               <div className="stepper-row">
                 <button
                   type="button"
                   className="stepper-button"
-                  aria-label="减少每行应用数"
+                  aria-label={t('columnsDecrease')}
                   disabled={currentColumns <= MIN_COLUMNS}
                   onClick={() => stepColumns(-1)}
                 >
                   −
                 </button>
                 <span className="stepper-value" aria-live="polite">
-                  {settings.columns === 'auto' ? `自动（${layout.cols}）` : `${settings.columns} 个`}
+                  {settings.columns === 'auto' ? t('columnsAuto', { cols: layout.cols }) : t('columnsValue', { cols: settings.columns })}
                 </span>
                 <button
                   type="button"
                   className="stepper-button"
-                  aria-label="增加每行应用数"
+                  aria-label={t('columnsIncrease')}
                   disabled={currentColumns >= MAX_COLUMNS}
                   onClick={() => stepColumns(1)}
                 >
                   +
                 </button>
                 {settings.columns === 'auto' ? (
-                  <span className="stepper-auto-hint">点 ± 改为手动</span>
+                  <span className="stepper-auto-hint">{t('stepperHint')}</span>
                 ) : (
                   <button
                     type="button"
@@ -426,7 +456,7 @@ export function SettingsDrawer({
                       onChange((previous) => ({ ...previous, columns: 'auto' }))
                     }
                   >
-                    恢复自动
+                    {t('restoreAuto')}
                   </button>
                 )}
               </div>
@@ -434,61 +464,61 @@ export function SettingsDrawer({
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">每列应用数</span>
+                <span className="setting-name">{t('rows')}</span>
                 <span className="setting-hint">
-                  即每页显示多少行，也决定整块网格高度；网格自动在顶栏与底栏之间上下居中，应用仍在块内从顶部向下排列。默认自动（当前 {layout.rows} 行），可手动设为 {MIN_ROWS}–{MAX_ROWS} 个。
+                  {t('rowsHint', { rows: layout.rows, min: MIN_ROWS, max: MAX_ROWS })}
                 </span>
               </div>
               <div className="stepper-row">
                 <button
                   type="button"
                   className="stepper-button"
-                  aria-label="减少每列应用数"
+                  aria-label={t('rowsDecrease')}
                   disabled={currentRows <= MIN_ROWS}
                   onClick={() => stepRows(-1)}
                 >
                   −
                 </button>
                 <span className="stepper-value" aria-live="polite">
-                  {settings.rows === 'auto' ? `自动（${layout.rows}）` : `${settings.rows} 行`}
+                  {settings.rows === 'auto' ? t('rowsAuto', { rows: layout.rows }) : t('rowsValue', { rows: settings.rows })}
                 </span>
                 <button
                   type="button"
                   className="stepper-button"
-                  aria-label="增加每列应用数"
+                  aria-label={t('rowsIncrease')}
                   disabled={currentRows >= MAX_ROWS}
                   onClick={() => stepRows(1)}
                 >
                   +
                 </button>
                 {settings.rows === 'auto' ? (
-                  <span className="stepper-auto-hint">点 ± 改为手动</span>
+                  <span className="stepper-auto-hint">{t('stepperHint')}</span>
                 ) : (
                   <button
                     type="button"
                     className="link-button"
                     onClick={() => onChange((previous) => ({ ...previous, rows: 'auto' }))}
                   >
-                    恢复自动
+                    {t('restoreAuto')}
                   </button>
                 )}
               </div>
             </div>
 
             <p className="setting-footnote">
-              当前网格：{layout.cols} 列 × {layout.rows} 行，每页 {layout.pageSize} 格
-              {iconScaled ? ` · 图标已自动缩放至 ${layout.icon}px 以适配` : ''}
+              {t('gridFootnote', { cols: layout.cols, rows: layout.rows, pageSize: layout.pageSize })}
+              {iconScaled ? t('gridScaled', { icon: layout.icon }) : ''}
             </p>
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">自动分组 / 平铺</span>
-                <span className="setting-hint">{grouping?.hint ?? ''}</span>
+                <span className="setting-name">{t('grouping')}</span>
+                <span className="setting-hint">{groupingOption ? t(groupingOption.hintKey) : ''}</span>
               </div>
               <SelectShell>
                 <select
                   className="select"
-                  aria-label="自动分组 / 平铺"
+                  aria-label={t('grouping')}
                   value={settings.grouping}
                   onChange={(event) => {
                     const next = pickOption<GroupingMode>(event.target.value, GROUPING_OPTIONS);
@@ -499,7 +529,7 @@ export function SettingsDrawer({
                 >
                   {GROUPING_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
-                      {option.label}
+                      {t(option.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -508,17 +538,15 @@ export function SettingsDrawer({
 
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">排序方式</span>
+                <span className="setting-name">{t('sort')}</span>
                 <span className="setting-hint">
-                  {settings.sortBy === 'custom'
-                    ? '顺序来自「整理」模式中的拖动，可在主界面继续调整。'
-                    : '「最近使用」与「自定义顺序」会随你的操作即时更新。'}
+                  {settings.sortBy === 'custom' ? t('sortHintCustom') : t('sortHintDefault')}
                 </span>
               </div>
               <SelectShell>
                 <select
                   className="select"
-                  aria-label="排序方式"
+                  aria-label={t('sort')}
                   value={settings.sortBy}
                   onChange={(event) => {
                     const next = pickOption<SortMode>(event.target.value, SORT_OPTIONS);
@@ -529,7 +557,7 @@ export function SettingsDrawer({
                 >
                   {SORT_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
-                      {option.label}
+                      {t(option.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -539,17 +567,17 @@ export function SettingsDrawer({
 
           <section className="settings-section" aria-labelledby="sec-launch">
             <h3 id="sec-launch" className="section-label">
-              唤醒与启动
+              {t('settings.launch')}
             </h3>
             <div className="setting-item">
               <div className="setting-meta">
-                <span className="setting-name">全局唤醒快捷键</span>
-                <span className="setting-hint">窗口隐藏时也能随时唤出；已占用会提示失败</span>
+                <span className="setting-name">{t('hotkey')}</span>
+                <span className="setting-hint">{t('hotkeyHint')}</span>
               </div>
               <SelectShell>
                 <select
                   className="select"
-                  aria-label="全局唤醒快捷键"
+                  aria-label={t('hotkey')}
                   value={activeHotkey ?? ''}
                   disabled={hotkeyBusy}
                   onChange={(event) => {
@@ -558,7 +586,7 @@ export function SettingsDrawer({
                 >
                   {activeHotkey === null ? (
                     <option value="" disabled>
-                      未启用
+                      {t('hotkeyDisabled')}
                     </option>
                   ) : null}
                   {hotkeyOptions.map((option) => (
@@ -571,23 +599,23 @@ export function SettingsDrawer({
               {activeHotkey === null ? (
                 <p className="setting-warning" role="status">
                   <AlertCircle size={14} aria-hidden="true" />
-                  当前没有可用的全局快捷键；仍可从托盘图标或重新打开应用唤出。
+                  {t('hotkeyUnavailable')}
                 </p>
               ) : (
                 <p className="setting-footnote">
-                  当前生效：{formatHotkey(activeHotkey, platform)}
-                  {hotkeyBusy ? ' · 正在注册…' : ''}
+                  {t('hotkeyCurrent', { hotkey: formatHotkey(activeHotkey, platform) })}
+                  {hotkeyBusy ? t('hotkeyRegistering') : ''}
                 </p>
               )}
             </div>
 
             <div className="setting-item is-inline">
               <div className="setting-meta">
-                <span className="setting-name">启动后隐藏启动台</span>
-                <span className="setting-hint">像原生 Launchpad 一样，打开应用后自动收起</span>
+                <span className="setting-name">{t('hideOnLaunch')}</span>
+                <span className="setting-hint">{t('hideOnLaunchHint')}</span>
               </div>
               <Switch
-                label="启动后隐藏启动台"
+                label={t('hideOnLaunch')}
                 checked={settings.hideOnLaunch}
                 onChange={(next) => onChange((previous) => ({ ...previous, hideOnLaunch: next }))}
               />
@@ -597,15 +625,15 @@ export function SettingsDrawer({
           {isMacos ? (
             <section className="settings-section" aria-labelledby="sec-gesture">
               <h3 id="sec-gesture" className="section-label">
-                触控板手势
+                {t('settings.gesture')}
               </h3>
               <div className="setting-item is-inline">
                 <div className="setting-meta">
-                  <span className="setting-name">四指捏合手势</span>
-                  <span className="setting-hint">四指收缩显示 UniLaunch（张开隐藏暂未启用）；开启时自动屏蔽系统四指默认手势，所有界面与桌面均生效</span>
+                  <span className="setting-name">{t('gesture.enable')}</span>
+                  <span className="setting-hint">{t('gesture.enableHint')}</span>
                 </div>
                 <Switch
-                  label="四指捏合手势"
+                  label={t('gesture.enable')}
                   checked={settings.gestureEnabled}
                   onChange={onGestureToggle}
                 />
@@ -623,17 +651,17 @@ export function SettingsDrawer({
                 <div className="gesture-actions">
                   {gestureStatus && gestureStatus.supported && gestureStatus.permission !== 'granted' ? (
                     <button type="button" className="btn btn-primary" onClick={onGestureRequestPermission}>
-                      授权辅助功能
+                      {t('gesture.authorize')}
                     </button>
                   ) : null}
                   {gestureStatus && gestureStatus.supported && gestureStatus.permission !== 'granted' ? (
                     <button type="button" className="btn btn-ghost" onClick={onGestureOpenSettings}>
-                      打开系统设置
+                      {t('gesture.openSystem')}
                     </button>
                   ) : null}
                   <button type="button" className="btn btn-ghost" onClick={onGestureRefresh}>
                     <RefreshCw size={14} aria-hidden="true" />
-                    重新检测
+                    {t('gesture.recheck')}
                   </button>
                 </div>
               </div>
@@ -642,10 +670,10 @@ export function SettingsDrawer({
                   <div className="gesture-status-line">
                     <span className="gesture-dot is-warn" aria-hidden="true" />
                     <span className="gesture-status-text">
-                      <span className="gesture-status-title">系统默认四指手势会抢占操作</span>
+                      <span className="gesture-status-title">{t('gesture.conflictTitle')}</span>
                       <span className="gesture-status-detail">
-                        {gestureStatus.systemConflicts.join('、')}
-                        仍处于开启状态。四指捏合时系统会先执行默认动作，UniLaunch 可能无法显示。
+                        {gestureStatus.systemConflicts.join(separator)}
+                        {t('gesture.conflictTail')}
                       </span>
                     </span>
                   </div>
@@ -655,83 +683,81 @@ export function SettingsDrawer({
                       className="btn btn-primary"
                       onClick={onSystemGestureTakeover}
                     >
-                      {gestureStatus.takeoverActive ? '重新接管四指手势' : '关闭系统默认并接管四指手势'}
+                      {gestureStatus.takeoverActive ? t('gesture.takeoverAgain') : t('gesture.takeover')}
                     </button>
                     <button type="button" className="btn btn-ghost" onClick={onOpenTrackpadSettings}>
-                      打开触控板设置
+                      {t('gesture.openTrackpad')}
                     </button>
                     {gestureStatus.takeoverActive ? (
                       <button type="button" className="btn btn-ghost" onClick={onSystemGestureRestore}>
-                        恢复系统默认
+                        {t('gesture.restore')}
                       </button>
                     ) : null}
                   </div>
                   <p className="gesture-help">
-                    开启四指手势时 UniLaunch 会自动备份并关闭系统默认的「App（四指捏拢）」和「显示桌面（四指张开）」手势，避免两边同时触发；若自动接管失败，可点上方按钮重试，或点「打开触控板设置」手动关闭。接管会短暂重启 Dock，可随时恢复。
+                    {t('gesture.helpTakeover')}
                   </p>
                 </div>
               ) : null}
               {gestureStatus?.takeoverActive && gestureStatus.systemConflicts.length === 0 ? (
                 <div className="manage-row gesture-takeover-row">
                   <span className="manage-text">
-                    已接管四指手势：系统的「App / 显示桌面」默认手势已关闭。
+                    {t('gesture.takeoverRow')}
                   </span>
                   <button type="button" className="link-button" onClick={onSystemGestureRestore}>
-                    恢复系统默认
+                    {t('gesture.restore')}
                   </button>
                 </div>
               ) : null}
               <p className="gesture-help">
-                首次使用需在「系统设置 → 隐私与安全性 → 辅助功能」中打开 UniLaunch（macOS 27.3
-                及以后版本显示为「设备控制与数据访问」）。更新或重装安装包后，系统可能要求重新授权。开启手势时（UniLaunch
-                运行期间）会自动屏蔽系统「App / 显示桌面」四指手势；退出 UniLaunch、关闭手势开关或点击「恢复系统默认」时会自动还原系统默认四指手势。
+                {t('gesture.helpPermission')}
               </p>
             </section>
           ) : null}
 
           <section className="settings-section" aria-labelledby="sec-apps">
             <h3 id="sec-apps" className="section-label">
-              应用管理
+              {t('settings.apps')}
             </h3>
             <div className="app-stats">
               <div className="stat-card">
                 <span className="stat-value">{apps.length}</span>
-                <span className="stat-label">已发现应用</span>
+                <span className="stat-label">{t('stat.discovered')}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{hiddenApps.length}</span>
-                <span className="stat-label">已隐藏</span>
+                <span className="stat-label">{t('stat.hidden')}</span>
               </div>
               <div className="stat-card">
                 <span className="stat-value">{renamedCount}</span>
-                <span className="stat-label">已重命名</span>
+                <span className="stat-label">{t('stat.renamed')}</span>
               </div>
             </div>
             <div className="button-row">
               <button type="button" className="btn btn-soft" onClick={onRescan} disabled={scanning}>
                 <RefreshCw size={15} className={scanning ? 'spin' : ''} aria-hidden="true" />
-                {scanning ? '正在扫描…' : '重新扫描应用'}
+                {scanning ? t('apps.scanning') : t('apps.rescan')}
               </button>
               <button type="button" className="btn btn-soft" onClick={onOpenConfigDir}>
                 <FolderOpen size={15} aria-hidden="true" />
-                打开配置目录
+                {t('apps.openConfig')}
               </button>
             </div>
             {renamedCount > 0 ? (
               <div className="manage-row">
-                <span className="manage-text">已自定义 {renamedCount} 个应用的显示名称</span>
+                <span className="manage-text">{t('apps.renamedSummary', { count: renamedCount })}</span>
                 <button
                   type="button"
                   className="link-button"
                   onClick={() => onChange((previous) => ({ ...previous, renamed: {} }))}
                 >
                   <RotateCcw size={13} aria-hidden="true" />
-                  全部还原
+                  {t('apps.resetAll')}
                 </button>
               </div>
             ) : null}
             {hiddenApps.length > 0 ? (
-              <ul className="hidden-list" aria-label="已隐藏的应用">
+              <ul className="hidden-list" aria-label={t('apps.hiddenListAria')}>
                 {hiddenApps.map((app) => (
                   <li key={app.id} className="hidden-row">
                     <span className="hidden-glyph" aria-hidden="true">
@@ -753,19 +779,19 @@ export function SettingsDrawer({
                         }))
                       }
                     >
-                      恢复
+                      {t('apps.restore')}
                     </button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="setting-footnote">没有隐藏的应用。可在主界面右键应用，或进入「整理」后点 × 隐藏。</p>
+              <p className="setting-footnote">{t('apps.noHidden')}</p>
             )}
           </section>
 
           <section className="settings-section" aria-labelledby="sec-about">
             <h3 id="sec-about" className="section-label">
-              关于
+              {t('settings.about')}
             </h3>
             <div className="about-brand">
               <BrandMark size={46} />
@@ -773,26 +799,26 @@ export function SettingsDrawer({
                 <div className="about-name">
                   UniLaunch <span className="about-version">v{runtime?.version ?? '0.1.0'}</span>
                 </div>
-                <div className="about-desc">跨平台 Launchpad 风格启动台 · Tauri 2 + React</div>
+                <div className="about-desc">{t('about.desc')}</div>
               </div>
             </div>
             <dl className="about-meta">
               <div className="about-meta-row">
-                <dt>运行平台</dt>
+                <dt>{t('about.platform')}</dt>
                 <dd>
-                  {platformLabel(platform)}
+                  {platformLabel(platform, locale)}
                   {runtime?.arch && runtime.arch !== 'web' ? ` · ${runtime.arch}` : ''}
-                  {isDemo ? <span className="demo-pill">示例数据</span> : null}
+                  {isDemo ? <span className="demo-pill">{t('demoData')}</span> : null}
                 </dd>
               </div>
               <div className="about-meta-row">
-                <dt>配置目录</dt>
+                <dt>{t('about.configDir')}</dt>
                 <dd className="about-path" title={runtime?.configDir ?? ''}>
-                  {runtime?.configDir ?? '加载中…'}
+                  {runtime?.configDir ?? t('about.loading')}
                 </dd>
               </div>
             </dl>
-            <div className="shortcut-grid" aria-label="快捷键速查">
+            <div className="shortcut-grid" aria-label={t('about.shortcutsAria')}>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
                   <kbd>↑</kbd>
@@ -800,46 +826,46 @@ export function SettingsDrawer({
                   <kbd>←</kbd>
                   <kbd>→</kbd>
                 </span>
-                <span>在应用间移动</span>
+                <span>{t('shortcut.move')}</span>
               </div>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
                   <kbd>Enter</kbd>
                 </span>
-                <span>打开选中的应用</span>
+                <span>{t('shortcut.open')}</span>
               </div>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
                   <kbd>Esc</kbd>
                 </span>
-                <span>清空 → 返回 → 收起</span>
+                <span>{t('shortcut.esc')}</span>
               </div>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
                   <kbd>{mod} K</kbd>
                 </span>
-                <span>聚焦搜索框</span>
+                <span>{t('shortcut.search')}</span>
               </div>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
-                  <kbd>右键</kbd>
+                  <kbd>{t('shortcut.contextKey')}</kbd>
                 </span>
-                <span>打开应用操作菜单</span>
+                <span>{t('shortcut.context')}</span>
               </div>
               <div className="shortcut-row">
                 <span className="shortcut-keys">
-                  <kbd>直接输入</kbd>
+                  <kbd>{t('shortcut.typeKey')}</kbd>
                 </span>
-                <span>立即搜索应用</span>
+                <span>{t('shortcut.type')}</span>
               </div>
             </div>
             <div className="button-row">
               <button type="button" className="btn btn-soft" onClick={onQuit}>
-                退出 UniLaunch
+                {t('about.quit')}
               </button>
             </div>
             <p className="setting-footnote about-privacy">
-              应用列表来自本机扫描；设置与使用统计只保存在本机，不会上传到任何服务器。
+              {t('about.privacy')}
             </p>
           </section>
         </div>

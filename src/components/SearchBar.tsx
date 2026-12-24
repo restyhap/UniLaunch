@@ -1,5 +1,6 @@
 import { Search, X } from 'lucide-react';
 import type { RefObject } from 'react';
+import { useI18n } from '../lib/i18n';
 
 interface SearchBarProps {
   query: string;
@@ -10,6 +11,7 @@ interface SearchBarProps {
 }
 
 export function SearchBar({ query, inputRef, shortcutLabel, onQueryChange, onClear }: SearchBarProps) {
+  const { t } = useI18n();
   return (
     <div className="search-field" role="search">
       <Search size={18} strokeWidth={2.2} className="search-icon" aria-hidden="true" />
@@ -19,8 +21,8 @@ export function SearchBar({ query, inputRef, shortcutLabel, onQueryChange, onCle
         type="text"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
-        placeholder="搜索应用"
-        aria-label="搜索应用"
+        placeholder={t('search.placeholder')}
+        aria-label={t('search.placeholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"
@@ -31,8 +33,8 @@ export function SearchBar({ query, inputRef, shortcutLabel, onQueryChange, onCle
         <button
           type="button"
           className="search-clear"
-          aria-label="清空搜索"
-          title="清空搜索 (Esc)"
+          aria-label={t('search.clear')}
+          title={t('search.clearTitle')}
           onClick={onClear}
         >
           <X size={15} strokeWidth={2.6} aria-hidden="true" />

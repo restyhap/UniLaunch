@@ -1,3 +1,6 @@
+import { translate } from './i18nCore';
+import type { LanguageCode } from './i18nCore';
+
 const MAC_KEY_LABEL: Record<string, string> = {
   Alt: '⌥',
   Option: '⌥',
@@ -35,7 +38,7 @@ export function modifierKeyLabel(platform?: string): string {
   return isMacPlatform(platform) ? '⌘' : 'Ctrl';
 }
 
-export function platformLabel(platform?: string): string {
+export function platformLabel(platform?: string, locale: LanguageCode = 'zh-CN'): string {
   switch (platform) {
     case 'macos':
       return 'macOS';
@@ -44,20 +47,20 @@ export function platformLabel(platform?: string): string {
     case 'linux':
       return 'Linux';
     case 'web':
-      return '浏览器演示';
+      return translate(locale, 'platform.web');
     default:
-      return platform && platform.length > 0 ? platform : '未知平台';
+      return platform && platform.length > 0 ? platform : translate(locale, 'platform.unknown');
   }
 }
 
-export function revealLabel(platform?: string): string {
+export function revealLabel(platform?: string, locale: LanguageCode = 'zh-CN'): string {
   if (platform === 'macos') {
-    return '在访达中显示';
+    return translate(locale, 'context.revealFinder');
   }
   if (platform === 'windows') {
-    return '在文件资源管理器中显示';
+    return translate(locale, 'context.revealExplorer');
   }
-  return '在文件管理器中显示';
+  return translate(locale, 'context.revealFileManager');
 }
 
 export interface ParsedVersion {

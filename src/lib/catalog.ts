@@ -1,7 +1,9 @@
-import { CATEGORY_LABEL, CATEGORY_ORDER } from './defaults';
+import { CATEGORY_ORDER } from './defaults';
+import { categoryLabel, translate } from './i18nCore';
+import type { LanguageCode } from './i18nCore';
 import type { AppEntry, Category, Settings } from './types';
 
-export { CATEGORY_LABEL, CATEGORY_ORDER };
+export { CATEGORY_ORDER };
 
 export interface AppItem {
   kind: 'app';
@@ -115,15 +117,20 @@ function sortDirect(apps: AppEntry[], settings: Settings): AppEntry[] {
 }
 
 /** 依据应用类别与实际特性给出默认文件夹名（同类别用类别名，混合类别用主导类别 + 合集）。 */
-export function suggestFolderName(apps: readonly AppEntry[]): string {
+export function suggestFolderName(
+  apps: readonly AppEntry[],
+  locale: LanguageCode = 'zh-CN',
+): string {
   if (apps.length === 0) {
-    return '新建文件夹';
+    return translate(locale, 'folder.newDefault');
   }
   const categories = new Set(apps.map((app) => app.category));
   if (categories.size === 1) {
-    return CATEGORY_LABEL[apps[0].category];
+    return categoryLabel(locale, apps[0].category);
   }
-  return `${CATEGORY_LABEL[dominantCategory(apps)]}合集`;
+  return translate(locale, 'folder.collection', {
+    category: categoryLabel(locale, dominantCategory(apps)),
+  });
 }
 
 function dominantCategory(apps: readonly AppEntry[]): Category {
@@ -240,7 +247,7 @@ export function buildCatalogView(apps: readonly AppEntry[], settings: Settings):
     const autoFolders: FolderItem[] = folderSpecs.map((spec) => ({
       kind: 'folder',
       id: `folder:${spec.category}`,
-      name: CATEGORY_LABEL[spec.category],
+      name: categoryLabel(settings.language, spec.category),
       category: spec.category,
       apps: spec.apps,
     }));

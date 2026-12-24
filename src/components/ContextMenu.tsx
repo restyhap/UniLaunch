@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { EyeOff, FolderOpen, PencilLine, Play, Trash2 } from 'lucide-react';
-import { revealLabel } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 import type { GridEntry } from './LauncherGrid';
 
 interface ContextMenuProps {
@@ -41,6 +41,7 @@ export function ContextMenu({
   onHide,
   onTrash,
 }: ContextMenuProps) {
+  const { t } = useI18n();
   const menuRef = useRef<HTMLDivElement>(null);
   const firstItemRef = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
@@ -90,23 +91,29 @@ export function ContextMenu({
   };
 
   const systemApp = entry.kind === 'app' && entry.app?.isSystem === true;
+  const revealKey =
+    platform === 'macos'
+      ? 'context.revealFinder'
+      : platform === 'windows'
+        ? 'context.revealExplorer'
+        : 'context.revealFileManager';
   const actions: MenuAction[] = isApp
     ? [
-        { id: 'open', label: '打开', icon: Play, onSelect: () => run(onOpen) },
-        { id: 'reveal', label: revealLabel(platform), icon: FolderOpen, onSelect: () => run(onReveal) },
-        { id: 'rename', label: '重命名…', icon: PencilLine, onSelect: () => run(onRename) },
-        { id: 'hide', label: '隐藏此应用', icon: EyeOff, onSelect: () => run(onHide) },
+        { id: 'open', label: t('context.open'), icon: Play, onSelect: () => run(onOpen) },
+        { id: 'reveal', label: t(revealKey), icon: FolderOpen, onSelect: () => run(onReveal) },
+        { id: 'rename', label: t('context.rename'), icon: PencilLine, onSelect: () => run(onRename) },
+        { id: 'hide', label: t('context.hide'), icon: EyeOff, onSelect: () => run(onHide) },
         {
           id: 'trash',
-          label: systemApp ? '系统内置应用不可删除' : '删除应用…',
+          label: systemApp ? t('context.systemNoDelete') : t('context.delete'),
           icon: Trash2,
           danger: !systemApp,
           disabled: systemApp,
-          title: systemApp ? '系统内置应用受系统保护，不能在这里删除' : '移到废纸篓…',
+          title: systemApp ? t('context.systemProtected') : t('context.trashTitle'),
           onSelect: () => run(onTrash),
         },
       ]
-    : [{ id: 'open-folder', label: '打开文件夹', icon: FolderOpen, onSelect: () => run(onOpen) }];
+    : [{ id: 'open-folder', label: t('context.openFolder'), icon: FolderOpen, onSelect: () => run(onOpen) }];
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const buttons = Array.from(
@@ -142,7 +149,7 @@ export function ContextMenu({
       ref={menuRef}
       className="context-menu"
       role="menu"
-      aria-label={isApp ? `${entry.label} 的操作` : `${entry.label} 的操作`}
+      aria-label={t('context.actions', { name: entry.label })}
       style={{ left: position.left, top: position.top }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={handleKeyDown}

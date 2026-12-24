@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { FolderPlus } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
+import { listSeparator } from '../lib/i18nCore';
 
 interface FolderNameDialogProps {
   initialName: string;
@@ -11,6 +13,7 @@ interface FolderNameDialogProps {
 
 /** 拖拽合并应用后命名新文件夹；只影响 UniLaunch 内的虚拟分组。 */
 export function FolderNameDialog({ initialName, appNames, onCancel, onSave }: FolderNameDialogProps) {
+  const { t, locale } = useI18n();
   const [value, setValue] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -67,10 +70,10 @@ export function FolderNameDialog({ initialName, appNames, onCancel, onSave }: Fo
           <FolderPlus size={19} />
         </div>
         <h2 id="folder-name-title" className="modal-title">
-          新建文件夹
+          {t('dialog.folderTitle')}
         </h2>
         <p id="folder-name-desc" className="modal-desc">
-          将「{appNames.join('」和「')}」放进同一个文件夹。只影响 UniLaunch 内的显示，不会移动应用或修改系统布局。
+          {t('dialog.folderDesc', { apps: appNames.join(listSeparator(locale)) })}
         </p>
         <form onSubmit={handleSubmit}>
           <input
@@ -80,15 +83,15 @@ export function FolderNameDialog({ initialName, appNames, onCancel, onSave }: Fo
             value={value}
             maxLength={40}
             onChange={(event) => setValue(event.target.value)}
-            aria-label="文件夹名称"
-            placeholder="输入文件夹名称"
+            aria-label={t('dialog.folderInput')}
+            placeholder={t('dialog.folderPlaceholder')}
           />
           <div className="modal-actions">
             <button type="button" className="btn btn-ghost" onClick={onCancel}>
-              取消
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary" disabled={trimmed.length === 0}>
-              创建文件夹
+              {t('dialog.folderCreate')}
             </button>
           </div>
         </form>

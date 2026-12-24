@@ -7,6 +7,7 @@ import type { LayoutMetrics } from '../lib/layout';
 import type { AppEntry } from '../lib/types';
 import { AppGlyph } from './AppGlyph';
 import { FolderGlyph } from './FolderGlyph';
+import { useI18n } from '../lib/i18n';
 
 export interface GridEntry {
   key: string;
@@ -131,6 +132,7 @@ export function LauncherGrid({
   onToggleSelect,
   resolveExternalEntry,
 }: LauncherGridProps) {
+  const { t } = useI18n();
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -445,7 +447,7 @@ export function LauncherGrid({
         className={`launcher-grid ${animateIn ? 'animate-in' : ''}`}
         style={gridStyle}
         role="group"
-        aria-label="应用网格"
+        aria-label={t('grid.aria')}
       >
         {entries.map((entry, index) => {
           const canDrag =
@@ -463,8 +465,8 @@ export function LauncherGrid({
           const slotStyle: CssVars = { '--i': Math.min(index, 12) };
           const label =
             entry.kind === 'folder'
-              ? `文件夹 ${entry.label}，${entry.folder?.apps.length ?? 0} 个应用`
-              : `打开 ${entry.label}${entry.badge ? `，位于${entry.badge}` : ''}`;
+              ? t('tile.folderAria', { label: entry.label, count: entry.folder?.apps.length ?? 0 })
+              : `${t('tile.openAria', { label: entry.label })}${entry.badge ? t('tile.inFolder', { label: '', folder: entry.badge }).replace(/^,\s*/, ' · ') : ''}`;
 
           return (
             <div
@@ -521,7 +523,7 @@ export function LauncherGrid({
               {activeDropMode === 'combine' ? (
                 <span className="drop-combine-hint" aria-hidden="true">
                   <FolderPlus size={13} />
-                  {entry.kind === 'folder' ? '添加到文件夹' : '新建文件夹'}
+                  {entry.kind === 'folder' ? t('drop.addToFolder') : t('drop.newFolder')}
                 </span>
               ) : null}
             </div>

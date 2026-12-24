@@ -24,6 +24,8 @@ export interface ScanResult {
   platform: string;
 }
 
+import type { LanguageCode } from './i18nCore';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'graphite';
 export type IconSize = 'sm' | 'md' | 'lg';
@@ -43,6 +45,8 @@ export interface CustomFolder {
 }
 
 export interface Settings {
+  /** 界面语言（9 种常用语言，不含日文）。 */
+  language: LanguageCode;
   theme: ThemeMode;
   wallpaper: WallpaperId;
   /** 背景磨砂模糊半径（px），0–36。 */

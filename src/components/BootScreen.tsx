@@ -1,5 +1,6 @@
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { useI18n } from '../lib/i18n';
 
 interface BootScreenProps {
   error: string | null;
@@ -8,6 +9,7 @@ interface BootScreenProps {
 }
 
 export function BootScreen({ error, scanning, onRetry }: BootScreenProps) {
+  const { t } = useI18n();
   const showError = error !== null && !scanning;
   return (
     <div className="boot-screen">
@@ -22,16 +24,16 @@ export function BootScreen({ error, scanning, onRetry }: BootScreenProps) {
             <p>{error}</p>
             <button type="button" className="btn btn-primary" onClick={onRetry}>
               <RefreshCw size={15} aria-hidden="true" />
-              重试扫描
+              {t('boot.retry')}
             </button>
           </div>
         ) : (
           <>
             <p className="boot-status" role="status">
               <span className="boot-spinner" aria-hidden="true" />
-              正在整理你的应用…
+              {t('boot.scanning')}
             </p>
-            <p className="boot-hint">首次扫描会为每个应用生成图标缓存，通常只需几秒</p>
+            <p className="boot-hint">{t('boot.hint')}</p>
           </>
         )}
       </div>

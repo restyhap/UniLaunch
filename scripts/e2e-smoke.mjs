@@ -1151,6 +1151,49 @@ async function main() {
     );
     ok(true, '自动翻页后可跨页拖放，源应用落到新页目标之前');
 
+    // ------------------------------------------------------------------
+    // 15. i18n：9 种语言、无日文、切换后界面与设置即时更新并持久化
+    // ------------------------------------------------------------------
+    await page.locator('button[aria-label="设置"]').click();
+    const settingsDrawer = page.locator('.settings-drawer');
+    await settingsDrawer.waitFor();
+    const languageSelect = settingsDrawer.locator('select').first();
+    const languageValues = await languageSelect.locator('option').evaluateAll((nodes) =>
+      nodes.map((node) => ({ value: node.getAttribute('value') ?? '', label: node.textContent ?? '' })),
+    );
+    ok(
+      languageValues.length === 9 &&
+        !languageValues.some((item) => item.value === 'ja' || /日本語|Japanese/i.test(item.label)),
+      '设置应提供 9 种常用语言且不包含日文',
+    );
+    await languageSelect.selectOption('en');
+    await page.waitForFunction(
+      () => document.querySelector('#settings-drawer-title')?.textContent?.trim() === 'Settings',
+    );
+    ok(
+      (await page.locator('.search-input').getAttribute('placeholder')) === 'Search apps' &&
+        (await settingsDrawer.textContent())?.includes('Language'),
+      '切换到英语后设置标题、语言选项与主界面搜索框应即时变为英文',
+    );
+    await waitForSettings(page, (s) => s.language === 'en', '语言选择写入设置');
+    await languageSelect.selectOption('de');
+    await page.waitForFunction(
+      () => document.querySelector('#settings-drawer-title')?.textContent?.trim() === 'Einstellungen',
+    );
+    ok(
+      (await page.locator('.search-input').getAttribute('placeholder')) === 'Apps suchen',
+      '切换到德语后界面内容即时变为德语',
+    );
+    await languageSelect.selectOption('zh-CN');
+    await page.waitForFunction(
+      () => document.querySelector('#settings-drawer-title')?.textContent?.trim() === '设置',
+    );
+    ok(
+      (await page.locator('.search-input').getAttribute('placeholder')) === '搜索应用',
+      '切回简体中文后界面内容即时恢复中文',
+    );
+    await page.keyboard.press('Escape');
+
     ok(errors.length === 0, `页面不应有控制台错误：\n${errors.join('\n')}`);
 
     console.log(`\nE2E 冒烟测试通过：${checks} 项断言（${executablePath.split('/').pop()} · headless）。`);

@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import type { ToastMessage } from '../lib/types';
+import { useI18n } from '../lib/i18n';
 
 const TONE_ICON = {
   success: CheckCircle2,
@@ -14,6 +15,7 @@ interface ToastsProps {
 }
 
 export function Toasts({ toasts, onDismiss, onAction }: ToastsProps) {
+  const { t } = useI18n();
   return (
     <div className="toast-region" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => {
@@ -38,7 +40,7 @@ export function Toasts({ toasts, onDismiss, onAction }: ToastsProps) {
             <button
               type="button"
               className="toast-dismiss"
-              aria-label="关闭通知"
+              aria-label={t('common.close')}
               onClick={() => onDismiss(toast.id)}
             >
               <X size={14} aria-hidden="true" />

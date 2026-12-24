@@ -8,6 +8,7 @@ import {
   WALLPAPERS,
 } from './defaults';
 import type { CustomFolder, PersistedState, Settings, ThemeMode, UsageStat } from './types';
+import { LANGUAGE_CODES } from './i18nCore';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -151,6 +152,7 @@ export function mergeSettings(raw: unknown): Settings {
   const wrappedVersion =
     isRecord(raw.settings) && typeof raw.version === 'number' ? raw.version : null;
 
+  settings.language = pickOne(source.language, LANGUAGE_CODES, settings.language);
   settings.theme = pickOne<ThemeMode>(source.theme, THEMES, settings.theme);
   settings.wallpaper = pickOne(source.wallpaper, WALLPAPERS, settings.wallpaper);
   settings.iconSize = pickOne(source.iconSize, ICON_SIZES, settings.iconSize);

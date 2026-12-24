@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { DEMO_APPS } from './demo';
 import type { GestureStatus, PersistedState, RuntimeInfo, ScanResult } from './types';
 import type { ScrollPhase } from './nativeWheel';
+import { getActiveLocale, translate } from './i18nCore';
 
 const PREVIEW_STATE_KEY = 'unilaunch.preview.state.v1';
 
@@ -58,7 +59,7 @@ export async function revealApp(id: string): Promise<void> {
     await invoke<void>('reveal_app', { id });
     return;
   }
-  throw new Error('浏览器演示模式不支持打开系统文件管理器');
+  throw new Error(translate(getActiveLocale(), 'api.revealUnsupported'));
 }
 
 /** 把应用移入系统废纸篓/回收站（仅接受扫描结果中的 id；系统应用由后端拒绝）。 */
@@ -101,7 +102,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
-    configDir: '浏览器 localStorage（演示）',
+    configDir: translate(getActiveLocale(), 'api.webConfigDir'),
     cacheDir: '—',
     hotkey: 'Alt+Space',
     defaultHotkey: 'Alt+Space',
@@ -134,7 +135,7 @@ export async function openGestureSettings(): Promise<void> {
     await invoke<void>('open_gesture_settings');
     return;
   }
-  throw new Error('浏览器演示模式不支持打开系统设置');
+  throw new Error(translate(getActiveLocale(), 'api.settingsUnsupported'));
 }
 
 function unsupportedGestureStatus(): GestureStatus {
@@ -170,7 +171,7 @@ export async function openTrackpadSettings(): Promise<void> {
     await invoke<void>('open_trackpad_settings');
     return;
   }
-  throw new Error('浏览器演示模式不支持打开触控板设置');
+  throw new Error(translate(getActiveLocale(), 'api.trackpadUnsupported'));
 }
 
 export async function setGlobalHotkey(accelerator: string): Promise<string> {
@@ -200,7 +201,7 @@ export async function openConfigDir(): Promise<void> {
     await invoke<void>('open_config_dir');
     return;
   }
-  throw new Error('浏览器演示模式不支持打开本地目录');
+  throw new Error(translate(getActiveLocale(), 'api.configUnsupported'));
 }
 
 const SCROLL_PHASES: readonly ScrollPhase[] = [

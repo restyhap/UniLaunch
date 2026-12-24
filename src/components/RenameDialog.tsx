@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
+import { useI18n } from '../lib/i18n';
 
 interface RenameDialogProps {
   initialName: string;
@@ -8,6 +9,7 @@ interface RenameDialogProps {
 }
 
 export function RenameDialog({ initialName, onCancel, onSave }: RenameDialogProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState(initialName);
   const inputRef = useRef<HTMLInputElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -60,9 +62,9 @@ export function RenameDialog({ initialName, onCancel, onSave }: RenameDialogProp
         onKeyDown={handleKeyDown}
       >
         <h2 id="rename-title" className="modal-title">
-          重命名应用
+          {t('dialog.renameTitle')}
         </h2>
-        <p className="modal-desc">只修改在 UniLaunch 中显示的名称，不会更改应用本身。</p>
+        <p className="modal-desc">{t('dialog.renameDesc')}</p>
         <form onSubmit={handleSubmit}>
           <input
             ref={inputRef}
@@ -71,15 +73,15 @@ export function RenameDialog({ initialName, onCancel, onSave }: RenameDialogProp
             value={value}
             maxLength={40}
             onChange={(event) => setValue(event.target.value)}
-            aria-label="新的显示名称"
-            placeholder="输入显示名称"
+            aria-label={t('dialog.renameInput')}
+            placeholder={t('dialog.renamePlaceholder')}
           />
           <div className="modal-actions">
             <button type="button" className="btn btn-ghost" onClick={onCancel}>
-              取消
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary" disabled={trimmed.length === 0}>
-              保存
+              {t('common.save')}
             </button>
           </div>
         </form>

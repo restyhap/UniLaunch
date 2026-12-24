@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Trash2 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 interface DeleteDialogProps {
   appName: string;
@@ -11,6 +12,7 @@ interface DeleteDialogProps {
 
 /** 删除应用确认弹窗：危险操作默认聚焦「取消」，说明会移入废纸篓而非不可恢复删除。 */
 export function DeleteDialog({ appName, busy, onCancel, onConfirm }: DeleteDialogProps) {
+  const { t } = useI18n();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
 
@@ -56,10 +58,10 @@ export function DeleteDialog({ appName, busy, onCancel, onConfirm }: DeleteDialo
           <Trash2 size={20} />
         </div>
         <h2 id="delete-title" className="modal-title">
-          删除应用？
+          {t('dialog.deleteTitle')}
         </h2>
         <p id="delete-desc" className="modal-desc">
-          将把「{appName}」移到废纸篓，可从废纸篓中恢复。UniLaunch 中关于它的重命名、隐藏与使用记录也会一并清除。
+          {t('dialog.deleteDesc', { app: appName })}
         </p>
         <div className="modal-actions">
           <button
@@ -69,7 +71,7 @@ export function DeleteDialog({ appName, busy, onCancel, onConfirm }: DeleteDialo
             onClick={onCancel}
             disabled={busy}
           >
-            取消
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -78,7 +80,7 @@ export function DeleteDialog({ appName, busy, onCancel, onConfirm }: DeleteDialo
             disabled={busy}
           >
             <Trash2 size={15} aria-hidden="true" />
-            {busy ? '正在移到废纸篓…' : '移到废纸篓'}
+            {busy ? t('dialog.deleteBusy') : t('dialog.deleteConfirm')}
           </button>
         </div>
       </div>

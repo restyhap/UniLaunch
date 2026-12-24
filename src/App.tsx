@@ -49,6 +49,9 @@ import {
   trashApp,
 } from './lib/api';
 import { buildCatalogView, displayName, searchCatalog, suggestFolderName } from './lib/catalog';
+import { I18nProvider } from './lib/i18n';
+import { translate } from './lib/i18nCore';
+import type { MessageKey } from './lib/i18nCore';
 import type { CatalogView, ShelfItem } from './lib/catalog';
 import { DEFAULT_SETTINGS } from './lib/defaults';
 import { formatHotkey, modifierKeyLabel } from './lib/format';
@@ -175,6 +178,10 @@ export default function App() {
   const { toasts, pushToast, dismissToast } = useToasts();
 
   const [settings, setSettings] = useState<Settings>(cloneDefaultSettings);
+  const t = useMemo(
+    () => (key: MessageKey, vars?: Record<string, string | number>) => translate(settings.language, key, vars),
+    [settings.language],
+  );
   const [hydrated, setHydrated] = useState(false);
   const [apps, setApps] = useState<AppEntry[] | null>(null);
   const [platform, setPlatform] = useState<string>(() => (isTauriRuntime() ? '' : 'web'));
@@ -281,7 +288,7 @@ export default function App() {
         return;
       }
       if (loadError !== null) {
-        pushToast({ tone: 'error', message: `读取设置失败，已使用默认设置：${formatError(loadError)}` });
+        pushToast({ tone: 'error', message: t('toast.loadFailed', { error: formatError(loadError) }) });
       } else if (raw !== null) {
         setSettings(mergeSettings(raw));
       }
@@ -309,7 +316,7 @@ export default function App() {
           return;
         }
         saveErrorShownRef.current = true;
-        pushToast({ tone: 'error', message: `保存设置失败：${formatError(error)}` });
+        pushToast({ tone: 'error', message: t('toast.saveFailed', { error: formatError(error) }) });
         window.setTimeout(() => {
           saveErrorShownRef.current = false;
         }, 4000);
@@ -334,12 +341,12 @@ export default function App() {
         setPlatform(result.platform);
         setBootError(null);
         if (options.announce) {
-          pushToast({ tone: 'success', message: `已刷新应用列表，共 ${result.apps.length} 个应用` });
+          pushToast({ tone: 'success', message: t('toast.refreshed', { count: result.apps.length }) });
         }
       } catch (error) {
         const message = formatError(error);
         if (options.announce) {
-          pushToast({ tone: 'error', message: `扫描失败：${message}` });
+          pushToast({ tone: 'error', message: t('toast.scanFailed', { error: message }) });
         } else if (!options.silent) {
           setBootError(message);
         } else {
@@ -416,10 +423,10 @@ export default function App() {
         gestureConflictNoticeRef.current = true;
         pushToast({
           tone: 'info',
-          message: '系统默认四指手势仍开启：「App」「显示桌面」会抢占 UniLaunch',
+          message: t('toast.gestureConflict'),
           durationMs: 7500,
           action: {
-            label: '去接管',
+            label: t('action.takeover'),
             onClick: () => setSettingsOpen(true),
           },
         });
@@ -433,10 +440,10 @@ export default function App() {
         gestureNoticeRef.current = true;
         pushToast({
           tone: 'info',
-          message: '四指手势需要辅助功能权限：请在系统提示中打开设置并开启 UniLaunch',
+          message: t('toast.gesturePermissionNeeded'),
           durationMs: 7000,
           action: {
-            label: '去设置',
+            label: t('action.openSettings'),
             onClick: () => setSettingsOpen(true),
           },
         });
@@ -978,10 +985,10 @@ export default function App() {
         setContextMenu(null);
         dismissLauncher();
       } else {
-        pushToast({ tone: 'success', message: `已启动「${label}」` });
+        pushToast({ tone: 'success', message: t('toast.launched', { app: label }) });
       }
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法启动「${label}」：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.launchFailed', { app: label, error: formatError(error) }) });
     } finally {
       launchBusyRef.current = false;
       setLaunchingId(null);
@@ -1027,9 +1034,9 @@ export default function App() {
     );
     pushToast({
       tone: 'info',
-      message: `已隐藏「${label}」`,
+      message: t('toast.hidden', { app: label }),
       action: {
-        label: '撤销',
+        label: t('action.undo'),
         onClick: () => {
           setSettings((previous) => ({
             ...previous,
@@ -1070,9 +1077,9 @@ export default function App() {
         };
       });
       setDeleteTarget(null);
-      pushToast({ tone: 'success', message: `已将「${label}」移到废纸篓` });
+      pushToast({ tone: 'success', message: t('toast.trashed', { app: label }) });
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法删除「${label}」：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.trashFailed', { app: label, error: formatError(error) }) });
     } finally {
       setDeleting(false);
     }
@@ -1151,14 +1158,14 @@ export default function App() {
     }));
     setPendingFolder(null);
     setSelectedIds(new Set());
-    pushToast({ tone: 'success', message: `已创建文件夹「${trimmed}」` });
+    pushToast({ tone: 'success', message: t('toast.folderCreated', { name: trimmed }) });
   }
 
   async function revealApplication(app: AppEntry): Promise<void> {
     try {
       await revealApp(app.id);
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法定位「${displayName(app, settings)}」：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.revealFailed', { app: displayName(app, settings), error: formatError(error) }) });
     }
   }
 
@@ -1167,9 +1174,9 @@ export default function App() {
       const applied = await setGlobalHotkey(accelerator);
       setSettings((previous) => ({ ...previous, globalHotkey: applied }));
       setRuntime((previous) => (previous ? { ...previous, hotkey: applied } : previous));
-      pushToast({ tone: 'success', message: `全局快捷键已更新为 ${formatHotkey(applied, platform)}` });
+      pushToast({ tone: 'success', message: t('toast.hotkeyUpdated', { hotkey: formatHotkey(applied, platform) }) });
     } catch (error) {
-      pushToast({ tone: 'error', message: `切换快捷键失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.hotkeyFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1177,7 +1184,7 @@ export default function App() {
     try {
       await openConfigDir();
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法打开配置目录：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.configFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1188,21 +1195,21 @@ export default function App() {
       setGestureStatus(status);
       if (enabled) {
         if (!status.supported) {
-          pushToast({ tone: 'error', message: '当前系统不支持触控板手势监听' });
+          pushToast({ tone: 'error', message: t('toast.gestureUnsupported') });
         } else if (!status.running) {
-          pushToast({ tone: 'error', message: `四指手势未启动：${status.lastError ?? '监听启动失败'}` });
+          pushToast({ tone: 'error', message: t('toast.gestureNotStarted', { reason: status.lastError ?? t('gesture.notRunning') }) });
         } else if (status.permission === 'granted') {
-          pushToast({ tone: 'success', message: '四指手势已开启：收缩显示，张开隐藏' });
+          pushToast({ tone: 'success', message: t('toast.gestureStarted') });
         } else {
           pushToast({
             tone: 'info',
-            message: '四指手势已开启；还需授予辅助功能权限才能可靠读取触控板',
+            message: t('toast.gesturePermissionHint'),
           });
         }
       }
     } catch (error) {
       setSettings((previous) => ({ ...previous, gestureEnabled: !enabled }));
-      pushToast({ tone: 'error', message: `切换四指手势失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.gestureToggleFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1211,16 +1218,16 @@ export default function App() {
       const status = await requestGesturePermission();
       setGestureStatus(status);
       if (status.permission === 'granted') {
-        pushToast({ tone: 'success', message: '已获得辅助功能权限' });
+        pushToast({ tone: 'success', message: t('toast.permissionGranted') });
       } else {
         pushToast({
           tone: 'info',
-          message: '请在系统设置中打开 UniLaunch 的辅助功能开关，再点「重新检测」',
+          message: t('toast.permissionPrompt'),
           durationMs: 5600,
         });
       }
     } catch (error) {
-      pushToast({ tone: 'error', message: `请求辅助功能权限失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.permissionRequestFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1229,21 +1236,21 @@ export default function App() {
       if (!gestureEnabledRef.current) {
         const status = await getGestureStatus();
         setGestureStatus(status);
-        pushToast({ tone: 'info', message: '四指手势当前已关闭' });
+        pushToast({ tone: 'info', message: t('toast.gestureOff') });
         return;
       }
       // 重新检测时重走一次启停，确保授权后设备回调重新注册。
       const status = await setGestureEnabled(true);
       setGestureStatus(status);
       if (status.permission === 'granted' && status.running) {
-        pushToast({ tone: 'success', message: `触控板监听运行中（${status.devices} 个设备）` });
+        pushToast({ tone: 'success', message: t('toast.gestureRunning', { devices: status.devices }) });
       } else if (status.permission !== 'granted') {
-        pushToast({ tone: 'info', message: '仍未获得辅助功能权限' });
+        pushToast({ tone: 'info', message: t('toast.permissionMissing') });
       } else {
-        pushToast({ tone: 'error', message: status.lastError ?? '触控板监听尚未运行' });
+        pushToast({ tone: 'error', message: status.lastError ?? t('toast.gestureNotRunning') });
       }
     } catch (error) {
-      pushToast({ tone: 'error', message: `重新检测触控板手势失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.gestureRefreshFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1251,7 +1258,7 @@ export default function App() {
     try {
       await openGestureSettings();
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法打开系统设置：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.systemSettingsFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1262,17 +1269,17 @@ export default function App() {
       if (status.systemConflicts.length === 0) {
         pushToast({
           tone: 'success',
-          message: '已接管四指手势：系统默认的 App / 显示桌面手势已关闭',
+          message: t('toast.takeoverSuccess'),
           durationMs: 4500,
         });
       } else {
         pushToast({
           tone: 'error',
-          message: `仍有系统手势未关闭：${status.systemConflicts.join('、')}`,
+          message: t('toast.takeoverConflicts', { conflicts: status.systemConflicts.join(', ') }),
         });
       }
     } catch (error) {
-      pushToast({ tone: 'error', message: `接管四指手势失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.takeoverFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1280,9 +1287,9 @@ export default function App() {
     try {
       const status = await restoreSystemGestures();
       setGestureStatus(status);
-      pushToast({ tone: 'success', message: '已恢复系统默认四指手势' });
+      pushToast({ tone: 'success', message: t('toast.restoreSuccess') });
     } catch (error) {
-      pushToast({ tone: 'error', message: `恢复系统默认手势失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.restoreFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1290,7 +1297,7 @@ export default function App() {
     try {
       await openTrackpadSettings();
     } catch (error) {
-      pushToast({ tone: 'error', message: `无法打开触控板设置：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.trackpadFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1298,13 +1305,13 @@ export default function App() {
     try {
       await savePersistedState(serializeState(settings));
     } catch (error) {
-      pushToast({ tone: 'error', message: `退出前保存设置失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.quitSaveFailed', { error: formatError(error) }) });
       return;
     }
     try {
       await quitApp();
     } catch (error) {
-      pushToast({ tone: 'error', message: `退出失败：${formatError(error)}` });
+      pushToast({ tone: 'error', message: t('toast.quitFailed', { error: formatError(error) }) });
     }
   }
 
@@ -1515,7 +1522,7 @@ export default function App() {
         return;
       }
       if (!entry.folder.custom) {
-        pushToast({ tone: 'info', message: '内置分组不支持直接添加应用，可先切换为全部平铺' });
+        pushToast({ tone: 'info', message: t('toast.builtInFolderNoAdd') });
         return;
       }
       const folderId = entry.folder.id;
@@ -1540,8 +1547,8 @@ export default function App() {
           tone: 'success',
           message:
             addedCount === 1 && singleSourceApp
-              ? `已将「${displayName(singleSourceApp, settings)}」添加到文件夹「${entry.folder.name}」`
-              : `已将 ${addedCount} 个应用添加到文件夹「${entry.folder.name}」`,
+              ? t('toast.addedSingle', { app: displayName(singleSourceApp, settings), folder: entry.folder.name })
+              : t('toast.addedMany', { count: addedCount, folder: entry.folder.name }),
         });
       }
       setSelectedIds(new Set());
@@ -1572,9 +1579,9 @@ export default function App() {
         sourceName:
           single && singleSourceApp
             ? displayName(singleSourceApp, settings)
-            : `${orderedSourceIds.length} 个应用`,
+             : t('folder.count', { count: orderedSourceIds.length }),
         targetName: displayName(targetApp, settings),
-        defaultName: suggestFolderName(memberApps),
+        defaultName: suggestFolderName(memberApps, settings.language),
         memberIds,
         appNames: memberApps.map((app) => displayName(app, settings)),
       });
@@ -1743,7 +1750,7 @@ export default function App() {
     setOpenFolderId(null);
     pushToast({
       tone: 'success',
-      message: `已将「${label}」移出文件夹「${folderName}」，并回到原位置`,
+      message: t('toast.movedOut', { app: label, folder: folderName }),
     });
   }
 
@@ -2111,6 +2118,7 @@ export default function App() {
   };
 
   return (
+    <I18nProvider locale={settings.language}>
     <div
       ref={appRootRef}
       className={`app ${draggingId !== null ? 'is-dragging-item' : ''}`}
@@ -2156,8 +2164,8 @@ export default function App() {
                 type="button"
                 className="glass-button"
                 onClick={() => setSettingsOpen(true)}
-                aria-label="设置"
-                title={`设置 (${modifier} ,)`}
+                aria-label={t('settings.aria')}
+                title={`${t('settings.aria')} (${modifier} ,)`}
               >
                 <SettingsIcon size={18} aria-hidden="true" />
               </button>
@@ -2207,10 +2215,10 @@ export default function App() {
                     <div className="empty-icon">
                       <Search size={26} aria-hidden="true" />
                     </div>
-                    <h2>没有找到「{query.trim()}」</h2>
-                    <p>试试更短的关键词、应用名称的一部分，或者检查拼写。</p>
+                    <h2>{t('empty.noResultsTitle', { query: query.trim() })}</h2>
+                    <p>{t('empty.noResultsDesc')}</p>
                     <button type="button" className="btn btn-soft" onClick={clearQuery}>
-                      清空搜索
+                      {t('empty.clear')}
                     </button>
                   </div>
                 )}
@@ -2222,8 +2230,8 @@ export default function App() {
                 <div className="empty-icon">
                   <Sparkles size={26} aria-hidden="true" />
                 </div>
-                <h2>还没有可显示的启动项</h2>
-                <p>可能是应用列表为空，或所有应用都被隐藏了。可以重新扫描，或到设置里恢复隐藏的应用。</p>
+                <h2>{t('empty.noAppsTitle')}</h2>
+                <p>{t('empty.noAppsDesc')}</p>
                 <div className="empty-actions">
                   <button
                     type="button"
@@ -2234,11 +2242,11 @@ export default function App() {
                     disabled={scanning}
                   >
                     <RefreshCw size={15} aria-hidden="true" />
-                    重新扫描
+                    {t('empty.rescan')}
                   </button>
                   <button type="button" className="btn btn-soft" onClick={() => setSettingsOpen(true)}>
                     <SettingsIcon size={15} aria-hidden="true" />
-                    打开设置
+                    {t('empty.openSettings')}
                   </button>
                 </div>
               </div>
@@ -2247,7 +2255,7 @@ export default function App() {
 
           <footer className="footer" inert={activeFolder !== null}>
             {mode === 'pages' && totalPages > 1 ? (
-              <div className="pager" role="group" aria-label="分页">
+              <div className="pager" role="group" aria-label={t('footer.pagesAria')}>
                 {Array.from({ length: totalPages }, (_, index) => {
                   const active = index === safePage;
                   return (
@@ -2255,7 +2263,7 @@ export default function App() {
                       key={index}
                       type="button"
                       className={`page-dot ${active ? 'is-active' : ''}`}
-                      aria-label={`第 ${index + 1} 页`}
+                      aria-label={t('footer.pageLabel', { page: index + 1 })}
                       aria-current={active ? 'page' : undefined}
                       onClick={() => goToPage(index)}
                     />
@@ -2265,25 +2273,25 @@ export default function App() {
             ) : null}
             {mode === 'pages' && totalPages <= 1 ? (
               <p className="footer-hint">
-                {'共 ' + view.items.length + ' 项 · 拖动图标排序/建文件夹 · 右键可管理'}
+                {t('footer.total', { count: view.items.length })}
               </p>
             ) : null}
             {mode === 'pages' && selectedIds.size > 0 ? (
               <p className="footer-hint footer-selection-hint">
-                已选择 {selectedIds.size} 项 · 拖动可批量整理 · Esc 取消
+                {t('footer.selected', { count: selectedIds.size })}
               </p>
             ) : null}
             {mode === 'search' ? (
               <p className="footer-hint">
                 {searchHits.length > 0
-                  ? `找到 ${searchHits.length} 个应用 · Enter 打开第一个`
-                  : '按 Esc 清空搜索'}
+                  ? t('footer.searchFound', { count: searchHits.length })
+                  : t('footer.searchEsc')}
               </p>
             ) : null}
             {scanning && ready ? (
               <span className="scan-pill" role="status">
                 <RefreshCw size={12} className="is-spinning" aria-hidden="true" />
-                扫描中…
+                {t('footer.scanning')}
               </span>
             ) : null}
           </footer>
@@ -2299,7 +2307,7 @@ export default function App() {
               ) : (
                 <ChevronRight size={20} aria-hidden="true" />
               )}
-              <span>{dragEdgeHint === 'previous' ? '拖到边缘翻上一页' : '拖到边缘翻下一页'}</span>
+              <span>{dragEdgeHint === 'previous' ? t('drag.edgePrevious') : t('drag.edgeNext')}</span>
             </div>
           ) : null}
 
@@ -2326,14 +2334,14 @@ export default function App() {
                     <h2 id="folder-modal-title" className="folder-title">
                       {activeFolder.name}
                     </h2>
-                    <p className="folder-count">{activeFolder.apps.length} 个应用</p>
+                    <p className="folder-count">{t('folder.count', { count: activeFolder.apps.length })}</p>
                   </div>
                   <button
                     type="button"
                     className="glass-button folder-modal-close"
                     onClick={closeFolder}
-                    aria-label="关闭文件夹"
-                    title="关闭 (Esc)"
+                    aria-label={t('folder.closeAria')}
+                    title={t('folder.closeTitle')}
                   >
                     <X size={18} aria-hidden="true" />
                   </button>
@@ -2361,12 +2369,12 @@ export default function App() {
                   />
                 </div>
                 {folderDragOutside ? null : (
-                  <p className="folder-modal-tip">拖动应用可调整顺序；把应用拖出文件夹即可移出</p>
+                  <p className="folder-modal-tip">{t('folder.tip')}</p>
                 )}
               </div>
               {folderDragOutside ? (
                 <div className="folder-drop-out-hint" role="status">
-                  松开即可移出文件夹，应用会回到原来的位置
+                  {t('folder.dropOutHint')}
                 </div>
               ) : null}
             </div>
@@ -2484,5 +2492,6 @@ export default function App() {
 
       <Toasts toasts={toasts} onDismiss={dismissToast} onAction={handleToastAction} />
     </div>
+    </I18nProvider>
   );
 }
