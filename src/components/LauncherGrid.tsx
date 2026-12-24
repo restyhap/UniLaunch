@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { FolderPlus } from 'lucide-react';
@@ -87,7 +87,16 @@ interface DragSession {
   combineArmedTargetId: string | null;
   combineTimer: number | null;
   dragElement: HTMLElement | null;
+  /** 拖动开始时各格子的原始矩形：实时预览换位后仍按固定格位命中，避免目标随 DOM 移动漂移。 */
+  slotRects: Map<string, { left: number; top: number; width: number; height: number }>;
 }
+
+type PointerLike = {
+  pointerId: number;
+  clientX: number;
+  clientY: number;
+  preventDefault: () => void;
+};
 
 const DRAG_START_THRESHOLD = 5;
 /** 与 LaunchOS 的 dropActionHoverDelay 类似：中央合并区必须先稳定停留，避免拖过时误建文件夹。 */
@@ -135,8 +144,14 @@ export function LauncherGrid({
   const { t } = useI18n();
   const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const slotPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const wasPreviewRef = useRef(false);
+  const moveDragRef = useRef<(event: PointerLike) => void>(() => undefined);
+  const endDragRef = useRef<(event: PointerLike, commit: boolean) => void>(() => undefined);
   const ghostRef = useRef<HTMLDivElement>(null);
   const [ghostEntry, setGhostEntry] = useState<GridEntry | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{ id: string; mode: DropMode } | null>(null);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const onDragOverRef = useRef(onDragOver);
@@ -162,6 +177,26 @@ export function LauncherGrid({
     }
   };
 
+  const syncPreview = (
+    targetId: string | null,
+    mode: DropMode | null,
+    pendingCombine: boolean,
+  ): void => {
+    const next =
+      targetId && mode && mode !== 'combine' && !pendingCombine
+        ? { id: targetId, mode }
+        : null;
+    setPreviewTarget((previous) => {
+      if (previous === next) {
+        return previous;
+      }
+      if (previous && next && previous.id === next.id && previous.mode === next.mode) {
+        return previous;
+      }
+      return next;
+    });
+  };
+
   const startCombineHoverTimer = (drag: DragSession, targetId: string): void => {
     if (drag.combineTimer !== null) {
       return;
@@ -179,6 +214,7 @@ export function LauncherGrid({
         return;
       }
       drag.combineArmedTargetId = targetId;
+      setPreviewTarget(null);
       notifyTarget(drag, target, 'combine');
     }, COMBINE_HOVER_MS);
   };
@@ -241,6 +277,7 @@ export function LauncherGrid({
         // 指针捕获可能已经被系统释放。
       }
       setGhostEntry(null);
+      setPreviewTarget(null);
       onDragEndRef.current();
     };
     window.addEventListener('keydown', cancelWithEscape, true);
@@ -253,6 +290,79 @@ export function LauncherGrid({
     };
   }, []);
 
+  // 拖动中的实时排序预览：before/after 落点立即把拖动项重排到目标前后（不改设置），
+  // 松手提交后顺序一致，Esc 取消则恢复原顺序；跨页目标交给落点线，等待 drop 提交。
+  const previewEntries = useMemo(() => {
+    if (!previewTarget) {
+      return entries;
+    }
+    const ids =
+      draggingIds && draggingIds.size > 0
+        ? draggingIds
+        : draggingId
+          ? new Set([draggingId])
+          : null;
+    if (!ids || ids.size === 0 || ids.has(previewTarget.id)) {
+      return entries;
+    }
+    if (!entries.some((entry) => entry.id === previewTarget.id)) {
+      return entries;
+    }
+    const moving = entries.filter((entry) => ids.has(entry.id));
+    if (moving.length === 0) {
+      return entries;
+    }
+    const without = entries.filter((entry) => !ids.has(entry.id));
+    const targetIndex = without.findIndex((entry) => entry.id === previewTarget.id);
+    if (targetIndex < 0) {
+      return entries;
+    }
+    const insertAt = previewTarget.mode === 'before' ? targetIndex : targetIndex + 1;
+    without.splice(insertAt, 0, ...moving);
+    if (without.length === entries.length && without.every((entry, index) => entry === entries[index])) {
+      return entries;
+    }
+    return without;
+  }, [entries, draggingIds, draggingId, previewTarget]);
+
+  // FLIP：记录每个格子上一次布局坐标，预览重排/取消回弹时用 transform 动画平滑让位。
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) {
+      return;
+    }
+    const shouldAnimate = draggingId !== null || wasPreviewRef.current;
+    const next = new Map<string, { x: number; y: number }>();
+    grid.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((node) => {
+      const id = node.dataset.slotId;
+      if (!id) {
+        return;
+      }
+      const position = { x: node.offsetLeft, y: node.offsetTop };
+      next.set(id, position);
+      if (!shouldAnimate) {
+        return;
+      }
+      const previous = slotPositionsRef.current.get(id);
+      if (!previous) {
+        return;
+      }
+      const dx = previous.x - position.x;
+      const dy = previous.y - position.y;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        node.animate(
+          [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        );
+      }
+    });
+    slotPositionsRef.current = next;
+    wasPreviewRef.current = draggingId !== null;
+  }, [previewEntries, draggingId]);
+
   const beginPointerDrag = (
     event: ReactPointerEvent<HTMLDivElement>,
     entry: GridEntry,
@@ -264,6 +374,13 @@ export function LauncherGrid({
     suppressClickRef.current = false;
     const iconElement = event.currentTarget.querySelector<HTMLElement>('.tile-icon-wrap');
     const iconRect = iconElement?.getBoundingClientRect();
+    const slotRects = new Map<string, { left: number; top: number; width: number; height: number }>();
+    gridRef.current?.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((slot) => {
+      const id = slot.dataset.slotId;
+      if (!id) return;
+      const rect = slot.getBoundingClientRect();
+      slotRects.set(id, { left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    });
     dragRef.current = {
       pointerId: event.pointerId,
       source: entry,
@@ -283,6 +400,7 @@ export function LauncherGrid({
       dragElement: event.currentTarget,
       grabOffsetX: iconRect ? event.clientX - (iconRect.left + iconRect.width / 2) : 0,
       grabOffsetY: iconRect ? event.clientY - (iconRect.top + iconRect.height / 2) : 0,
+      slotRects,
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -291,7 +409,7 @@ export function LauncherGrid({
     }
   };
 
-  const movePointerDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const movePointerDrag = (event: PointerLike): void => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
@@ -311,30 +429,79 @@ export function LauncherGrid({
     }
     event.preventDefault();
     positionGhost(drag, event.clientX, event.clientY);
-    const gridElement = event.currentTarget.closest('.launcher-grid');
-    const element = document.elementFromPoint(event.clientX, event.clientY);
-    const tileElement =
-      element instanceof Element ? element.closest<HTMLElement>('.tile[data-tile-id]') : null;
-    const inSameGrid = tileElement?.closest('.launcher-grid') === gridElement;
-    const targetId = tileElement?.dataset.tileId ?? null;
+    const gridElement = gridRef.current;
+    const pageSlide = gridElement?.closest<HTMLElement>('.pages-slide') ?? null;
+    const isActivePage = pageSlide === null || pageSlide.classList.contains('is-active');
     let targetEntry: GridEntry | null = null;
-    if (targetId && targetId !== drag.source.id && !draggingIds?.has(targetId)) {
-      if (inSameGrid) {
-        targetEntry = entriesRef.current.find((entry) => entry.id === targetId) ?? null;
-      } else if (resolveExternalEntry) {
-        // 自动翻页后指针捕获仍在源页；允许命中当前活动主分页里的另一张网格。
-        const slide = tileElement?.closest<HTMLElement>('.pages-slide');
-        const activeMainGrid =
-          slide?.classList.contains('is-active') === true &&
-          tileElement?.closest('.folder-modal-card') === null;
-        if (activeMainGrid) {
-          targetEntry = resolveExternalEntry(targetId);
+    let targetRect: { left: number; top: number; width: number; height: number } | null = null;
+
+    // 1) 先在“拖动开始时的原始格位”上做命中：实时预览移动了 DOM，但指针跨过每个格点的判定保持固定。
+    //    自动翻页后源页已非活动页，必须跳过旧页格位，改用 elementFromPoint 命中新页目标。
+    if (isActivePage && drag.slotRects.size > 0) {
+      for (const [id, rect] of drag.slotRects) {
+        if (
+          event.clientX >= rect.left &&
+          event.clientX <= rect.left + rect.width &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.top + rect.height
+        ) {
+          if (id === drag.source.id || draggingIds?.has(id)) {
+            // 指针回到源项/已选组原始格位：清空目标（但仍在网格内，不触发文件夹拖出）。
+            clearCombineTimer(drag);
+            drag.hoverTargetId = null;
+            drag.hoverTargetEntry = null;
+            drag.hoverRawMode = null;
+            drag.combineArmedTargetId = null;
+            syncPreview(null, null, false);
+            if (drag.targetId !== null) {
+              drag.targetId = null;
+              drag.targetEntry = null;
+              drag.mode = null;
+              onDragLeave();
+            }
+            onDragPointerMove?.(event.clientX, event.clientY, true);
+            return;
+          }
+          targetEntry = entriesRef.current.find((entry) => entry.id === id) ?? null;
+          targetRect = rect;
+          break;
         }
       }
     }
 
-    if (targetEntry && tileElement) {
-      const rect = tileElement.getBoundingClientRect();
+    // 2) 原始格位未命中（跨页到新页 / 文件夹弹窗外空白）：回退到 elementFromPoint。
+    if (!targetEntry) {
+      const element = document.elementFromPoint(event.clientX, event.clientY);
+      const tileElement =
+        element instanceof Element ? element.closest<HTMLElement>('.tile[data-tile-id]') : null;
+      const inSameGrid = tileElement?.closest('.launcher-grid') === gridElement;
+      const hitId = tileElement?.dataset.tileId ?? null;
+      if (tileElement && hitId && hitId !== drag.source.id && !draggingIds?.has(hitId)) {
+        if (inSameGrid) {
+          targetEntry = entriesRef.current.find((entry) => entry.id === hitId) ?? null;
+          if (targetEntry) {
+            const rect = tileElement.getBoundingClientRect();
+            targetRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+          }
+        } else if (resolveExternalEntry) {
+          // 自动翻页后指针仍在源网格的全局监听里；允许命中当前活动主分页里的另一张网格。
+          const slide = tileElement.closest<HTMLElement>('.pages-slide');
+          const activeMainGrid =
+            slide?.classList.contains('is-active') === true &&
+            tileElement.closest('.folder-modal-card') === null;
+          if (activeMainGrid) {
+            targetEntry = resolveExternalEntry(hitId);
+            if (targetEntry) {
+              const rect = tileElement.getBoundingClientRect();
+              targetRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+            }
+          }
+        }
+      }
+    }
+
+    if (targetEntry && targetRect) {
+      const rect = targetRect;
       const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
       const canCombine =
         drag.source.kind === 'app' &&
@@ -381,6 +548,11 @@ export function LauncherGrid({
         }
       }
       notifyTarget(drag, targetEntry, mode);
+      syncPreview(
+        targetEntry.id,
+        mode,
+        drag.hoverRawMode === 'combine' && drag.combineArmedTargetId !== targetEntry.id,
+      );
       onDragPointerMove?.(event.clientX, event.clientY, true);
       return;
     }
@@ -390,6 +562,7 @@ export function LauncherGrid({
     drag.hoverTargetEntry = null;
     drag.hoverRawMode = null;
     drag.combineArmedTargetId = null;
+    syncPreview(null, null, false);
     if (drag.targetId !== null) {
       drag.targetId = null;
       drag.targetEntry = null;
@@ -399,7 +572,7 @@ export function LauncherGrid({
     onDragPointerMove?.(event.clientX, event.clientY, false);
   };
 
-  const endPointerDrag = (event: ReactPointerEvent<HTMLDivElement>, commit: boolean): void => {
+  const endPointerDrag = (event: PointerLike, commit: boolean): void => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
@@ -407,6 +580,7 @@ export function LauncherGrid({
     dragRef.current = null;
     clearCombineTimer(drag);
     setGhostEntry(null);
+    setPreviewTarget(null);
     try {
       if (drag.dragElement) {
         drag.dragElement.releasePointerCapture(event.pointerId);
@@ -441,15 +615,53 @@ export function LauncherGrid({
     onActivate(entry);
   };
 
+  moveDragRef.current = movePointerDrag;
+  endDragRef.current = endPointerDrag;
+
+  // 拖动期间用 window 捕获阶段监听移动/抬起：实时预览会让源图块在 DOM 中换位，
+  // 即使 WebKit 因此释放 pointer capture，拖动与拖出判定也不会中断。
+  useEffect(() => {
+    const handleMove = (event: PointerEvent): void => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) {
+        return;
+      }
+      moveDragRef.current(event);
+    };
+    const handleUp = (event: PointerEvent): void => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) {
+        return;
+      }
+      endDragRef.current(event, true);
+    };
+    const handleCancel = (event: PointerEvent): void => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) {
+        return;
+      }
+      endDragRef.current(event, false);
+    };
+    window.addEventListener('pointermove', handleMove, true);
+    window.addEventListener('pointerup', handleUp, true);
+    window.addEventListener('pointercancel', handleCancel, true);
+    return () => {
+      window.removeEventListener('pointermove', handleMove, true);
+      window.removeEventListener('pointerup', handleUp, true);
+      window.removeEventListener('pointercancel', handleCancel, true);
+    };
+  }, []);
+
   return (
     <>
       <div
+        ref={gridRef}
         className={`launcher-grid ${animateIn ? 'animate-in' : ''}`}
         style={gridStyle}
         role="group"
         aria-label={t('grid.aria')}
       >
-        {entries.map((entry, index) => {
+        {previewEntries.map((entry, index) => {
           const canDrag =
             draggableApps &&
             (entry.kind === 'app' || (entry.kind === 'folder' && entry.folder?.custom === true));
@@ -474,6 +686,7 @@ export function LauncherGrid({
               className={`tile-slot ${activeDropMode ? `is-drop-${activeDropMode}` : ''} ${
                 isLaunching ? 'is-launching' : ''
               }`}
+              data-slot-id={entry.id}
               style={slotStyle}
             >
               <div
@@ -489,9 +702,6 @@ export function LauncherGrid({
                 aria-pressed={isSelected ? true : undefined}
                 title={entry.badge ? `${entry.label} · ${entry.badge}` : entry.label}
                 onPointerDown={(event) => beginPointerDrag(event, entry, canDrag)}
-                onPointerMove={movePointerDrag}
-                onPointerUp={(event) => endPointerDrag(event, true)}
-                onPointerCancel={(event) => endPointerDrag(event, false)}
                 onClick={(event) => handleTileClick(entry, event)}
                 onContextMenu={(event) => {
                   event.preventDefault();

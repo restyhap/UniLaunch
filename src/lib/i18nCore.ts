@@ -56,7 +56,7 @@ export type MessageKey =
   | 'gridFootnote' | 'gridScaled' | 'grouping' | 'groupingClassic' | 'groupingCategory'
   | 'groupingFlat' | 'groupingHintClassic' | 'groupingHintCategory' | 'groupingHintFlat'
   | 'sort' | 'sortHintCustom' | 'sortHintDefault' | 'sort.default' | 'sort.name'
-  | 'sort.recent' | 'sort.custom'
+  | 'sort.recent' | 'sort.frequency' | 'sort.custom'
   | 'settings.launch' | 'hotkey' | 'hotkeyHint' | 'hotkeyDisabled' | 'hotkeyUnavailable'
   | 'hotkeyCurrent' | 'hotkeyRegistering' | 'hideOnLaunch' | 'hideOnLaunchHint'
   | 'settings.gesture' | 'gesture.enable' | 'gesture.enableHint' | 'gesture.off' | 'gesture.offDetail'
@@ -151,8 +151,8 @@ const en: Record<MessageKey, string> = {
   'groupingHintCategory': 'Legacy mode: categories with 2+ apps fold automatically; custom folders are unaffected.',
   'groupingHintFlat': 'All apps stay flat; drag one app onto another to create a custom folder (stored in UniLaunch only).',
   'sort': 'Sort by', 'sortHintCustom': 'Order comes from dragging; continue adjusting on the main screen.',
-  'sortHintDefault': 'Recent and custom order update immediately as you use or arrange apps.',
-  'sort.default': 'Recommended', 'sort.name': 'Name A → Z', 'sort.recent': 'Recently used', 'sort.custom': 'Custom order',
+  'sortHintDefault': 'Recent, most-used and custom order update immediately as you use or arrange apps.',
+  'sort.default': 'Recommended', 'sort.name': 'Name A → Z', 'sort.recent': 'Recently used', 'sort.frequency': 'Most used', 'sort.custom': 'Custom order',
   'settings.launch': 'Launching', 'hotkey': 'Global hotkey', 'hotkeyHint': 'Works even when hidden; conflicts show an error',
   'hotkeyDisabled': 'Disabled', 'hotkeyUnavailable': 'No global hotkey is available; use the tray icon or reopen the app.',
   'hotkeyCurrent': 'Active: {hotkey}', 'hotkeyRegistering': ' · registering…',
@@ -349,7 +349,7 @@ const de: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Zuletzt verwendet und eigene Reihenfolge aktualisieren sich sofort.',
   'sort.default': 'Empfohlen',
   'sort.name': 'Name A → Z',
-  'sort.recent': 'Zuletzt verwendet',
+  'sort.recent': 'Zuletzt verwendet', 'sort.frequency': 'Meistgenutzt',
   'sort.custom': 'Eigene Reihenfolge',
   'settings.launch': 'Starten',
   'hotkey': 'Globaler Kurzbefehl',
@@ -560,7 +560,7 @@ const fr: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Récemment utilisé et ordre personnalisé se mettent à jour immédiatement.',
   'sort.default': 'Recommandé',
   'sort.name': 'Nom A → Z',
-  'sort.recent': 'Récemment utilisées',
+  'sort.recent': 'Récemment utilisées', 'sort.frequency': 'Les plus utilisées',
   'sort.custom': 'Ordre personnalisé',
   'settings.launch': 'Lancement',
   'hotkey': 'Raccourci global',
@@ -771,7 +771,7 @@ const es: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Recientes y orden personalizado se actualizan al instante.',
   'sort.default': 'Recomendado',
   'sort.name': 'Nombre A → Z',
-  'sort.recent': 'Usadas recientemente',
+  'sort.recent': 'Usadas recientemente', 'sort.frequency': 'Más usadas',
   'sort.custom': 'Orden personalizado',
   'settings.launch': 'Inicio',
   'hotkey': 'Atajo global',
@@ -982,7 +982,7 @@ const it: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Recenti e ordine personalizzato si aggiornano subito.',
   'sort.default': 'Consigliato',
   'sort.name': 'Nome A → Z',
-  'sort.recent': 'Usate di recente',
+  'sort.recent': 'Usate di recente', 'sort.frequency': 'Più usate',
   'sort.custom': 'Ordine personalizzato',
   'settings.launch': 'Avvio',
   'hotkey': 'Scorciatoia globale',
@@ -1193,7 +1193,7 @@ const ko: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': '최근 사용과 사용자 지정 순서는 작업에 따라 즉시 업데이트됩니다.',
   'sort.default': '추천 순서',
   'sort.name': '이름 A → Z',
-  'sort.recent': '최근 사용',
+  'sort.recent': '최근 사용', 'sort.frequency': '자주 사용',
   'sort.custom': '사용자 지정 순서',
   'settings.launch': '실행',
   'hotkey': '전역 단축키',
@@ -1404,7 +1404,7 @@ const ru: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Недавние и пользовательский порядок обновляются сразу.',
   'sort.default': 'Рекомендуемый',
   'sort.name': 'Имя A → Z',
-  'sort.recent': 'Недавние',
+  'sort.recent': 'Недавние', 'sort.frequency': 'Чаще всего',
   'sort.custom': 'Свой порядок',
   'settings.launch': 'Запуск',
   'hotkey': 'Глобальная горячая клавиша',
@@ -1615,7 +1615,7 @@ const ptBR: Partial<Record<MessageKey, string>> = {
   'sortHintDefault': 'Recentes e ordem personalizada são atualizados imediatamente.',
   'sort.default': 'Recomendado',
   'sort.name': 'Nome A → Z',
-  'sort.recent': 'Usados recentemente',
+  'sort.recent': 'Usados recentemente', 'sort.frequency': 'Mais usados',
   'sort.custom': 'Ordem personalizada',
   'settings.launch': 'Inicialização',
   'hotkey': 'Atalho global',
@@ -1759,8 +1759,8 @@ const zhCN: Record<MessageKey, string> = {
   'groupingHintCategory': '旧版方式：同一类别达到 2 个应用时自动折叠；不影响手动创建的自定义文件夹。',
   'groupingHintFlat': '所有应用平铺显示；拖动应用图标到另一个应用上即可创建自定义文件夹（仅保存在 UniLaunch，不修改系统布局）。',
   'sort': '排序方式', 'sortHintCustom': '顺序来自「整理」模式中的拖动，可在主界面继续调整。',
-  'sortHintDefault': '「最近使用」与「自定义顺序」会随你的操作即时更新。',
-  'sort.default': '推荐顺序', 'sort.name': '名称 A → Z', 'sort.recent': '最近使用', 'sort.custom': '自定义顺序',
+  'sortHintDefault': '「最近使用」「最常使用」与「自定义顺序」会随你的操作即时更新。',
+  'sort.default': '推荐顺序', 'sort.name': '名称 A → Z', 'sort.recent': '最近使用', 'sort.frequency': '最常使用', 'sort.custom': '自定义顺序',
   'settings.launch': '唤醒与启动', 'hotkey': '全局唤醒快捷键', 'hotkeyHint': '窗口隐藏时也能随时唤出；已占用会提示失败',
   'hotkeyDisabled': '未启用', 'hotkeyUnavailable': '当前没有可用的全局快捷键；仍可从托盘图标或重新打开应用唤出。',
   'hotkeyCurrent': '当前生效：{hotkey}', 'hotkeyRegistering': ' · 正在注册…',

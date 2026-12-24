@@ -114,7 +114,8 @@ async function dragTile(page, sourceId, targetId, placement = 'center') {
   if (!sourceBox || !targetBox) {
     throw new Error(`找不到拖动源/目标 ${sourceId} → ${targetId}`);
   }
-  const ratio = placement === 'left' ? 0.12 : placement === 'right' ? 0.88 : 0.5;
+  // center 稍偏右（仍在 30%–70% 中央合并区），避免文件夹按 50% 分界时浮点误差落到 before。
+  const ratio = placement === 'left' ? 0.12 : placement === 'right' ? 0.88 : 0.62;
   const sx = sourceBox.x + sourceBox.width / 2;
   const sy = sourceBox.y + sourceBox.height / 2;
   const tx = targetBox.x + targetBox.width * ratio;
@@ -745,6 +746,44 @@ async function main() {
       '拖放后页面上的图块顺序应同步更新',
     );
     await waitForSettings(page, (s) => s.sortBy === 'custom' && s.hidden.length === 0, '拖放排序后状态正确');
+
+    // 拖动中的实时预览：未松手前 DOM 已按目标顺序重排（FLIP 让位），Esc 取消后恢复原顺序。
+    const previewBefore = await page.locator('.pages-slide.is-active .tile').evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute('data-tile-id')),
+    );
+    const previewSource = await page.locator('[data-tile-id="demo-firefox"]').boundingBox();
+    const previewTarget = await page.locator('[data-tile-id="demo-figma"]').boundingBox();
+    if (!previewSource || !previewTarget) {
+      throw new Error('找不到实时预览测试的图块');
+    }
+    await page.mouse.move(previewSource.x + previewSource.width / 2, previewSource.y + previewSource.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(previewSource.x + previewSource.width / 2 + 10, previewSource.y + previewSource.height / 2, {
+      steps: 3,
+    });
+    await page.mouse.move(previewTarget.x + previewTarget.width * 0.88, previewTarget.y + previewTarget.height * 0.4, {
+      steps: 3,
+    });
+    await page.waitForFunction(() => {
+      const ids = [...document.querySelectorAll('.pages-slide.is-active .tile')].map(
+        (node) => node.getAttribute('data-tile-id') ?? '',
+      );
+      return ids.indexOf('demo-firefox') === ids.indexOf('demo-figma') + 1;
+    });
+    ok(true, '拖动未松手时列表应实时预览目标顺序（Firefox 已预排到 Figma 之后）');
+    await page.keyboard.press('Escape');
+    await page.locator('.drag-ghost').waitFor({ state: 'detached' });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (expected) => {
+        const ids = [...document.querySelectorAll('.pages-slide.is-active .tile')].map(
+          (node) => node.getAttribute('data-tile-id') ?? '',
+        );
+        return JSON.stringify(ids) === JSON.stringify(expected);
+      },
+      previewBefore,
+    );
+    ok(true, 'Esc 取消拖动预览后应恢复原来的图块顺序');
 
     // ------------------------------------------------------------------
     // 8. 设置抽屉：开关 / 壁纸 / 主题 / 图标大小 / 列数 / 焦点还原

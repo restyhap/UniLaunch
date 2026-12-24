@@ -309,6 +309,28 @@ describe('searchCatalog', () => {
   });
 });
 
+describe('sort modes · frequency', () => {
+  it('sorts by usage count, then last used time, then localized name', () => {
+    const apps = [
+      makeApp('low', 'Alpha', 'productivity'),
+      makeApp('high-old', 'Beta', 'productivity'),
+      makeApp('high-new', 'Gamma', 'productivity'),
+      makeApp('high-newer', 'Delta', 'productivity'),
+    ];
+    const settings = withSettings({
+      sortBy: 'frequency',
+      usage: {
+        low: { count: 1, lastUsedAt: 500 },
+        'high-old': { count: 5, lastUsedAt: 100 },
+        'high-new': { count: 5, lastUsedAt: 200 },
+        'high-newer': { count: 5, lastUsedAt: 300 },
+      },
+    });
+    const view = buildCatalogView(apps, settings);
+    expect(view.items.map((item) => item.id)).toEqual(['high-newer', 'high-new', 'high-old', 'low']);
+  });
+});
+
 function ensure(app: AppEntry | undefined): asserts app is AppEntry {
   if (!app) {
     throw new Error('fixture app missing');

@@ -42,6 +42,7 @@ export const SORT_OPTIONS: readonly { value: SortMode; labelKey: MessageKey }[] 
   { value: 'default', labelKey: 'sort.default' },
   { value: 'name', labelKey: 'sort.name' },
   { value: 'recent', labelKey: 'sort.recent' },
+  { value: 'frequency', labelKey: 'sort.frequency' },
   { value: 'custom', labelKey: 'sort.custom' },
 ];
 
@@ -67,7 +68,7 @@ export const THEMES: readonly ThemeMode[] = ['system', 'light', 'dark'];
 export const WALLPAPERS: readonly WallpaperId[] = ['aurora', 'dawn', 'dusk', 'graphite'];
 export const ICON_SIZES: readonly IconSize[] = ['sm', 'md', 'lg'];
 export const GROUPING_MODES: readonly GroupingMode[] = ['classic', 'category', 'flat'];
-export const SORT_MODES: readonly SortMode[] = ['default', 'name', 'recent', 'custom'];
+export const SORT_MODES: readonly SortMode[] = ['default', 'name', 'recent', 'frequency', 'custom'];
 
 export const SETTINGS_STORAGE_VERSION = 2 as const;
 

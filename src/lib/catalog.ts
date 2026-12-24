@@ -97,6 +97,17 @@ function sortDirect(apps: AppEntry[], settings: Settings): AppEntry[] {
         return delta !== 0 ? delta : names(a, b);
       });
     }
+    case 'frequency': {
+      // 按使用次数降序；次数相同按最近使用时间，再按名称稳定排序。
+      const stat = (app: AppEntry) => settings.usage[app.id];
+      return [...apps].sort((a, b) => {
+        const countDelta = (stat(b)?.count ?? 0) - (stat(a)?.count ?? 0);
+        if (countDelta !== 0) return countDelta;
+        const recentDelta = (stat(b)?.lastUsedAt ?? 0) - (stat(a)?.lastUsedAt ?? 0);
+        if (recentDelta !== 0) return recentDelta;
+        return names(a, b);
+      });
+    }
     case 'custom': {
       const rank = new Map<string, number>();
       settings.customOrder.forEach((id, index) => rank.set(id, index));

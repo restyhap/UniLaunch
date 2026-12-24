@@ -1471,6 +1471,13 @@ export default function App() {
     }
     const insertAt = mode === 'before' ? targetIndex : targetIndex + 1;
     withoutSource.splice(insertAt, 0, ...moving);
+    // 落点与当前顺序一致时不写设置、不强制切到自定义排序，避免无意义重渲染。
+    if (
+      withoutSource.length === base.length &&
+      withoutSource.every((token, index) => token === base[index])
+    ) {
+      return;
+    }
     setSettings((previous) => ({
       ...previous,
       sortBy: 'custom',
