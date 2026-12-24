@@ -291,11 +291,11 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 |---|---|---|
 | `npm run typecheck` | TypeScript 严格模式（`strict` + `noUnusedLocals`） | 通过，0 error |
 | `npm test` | 8 个测试文件：catalog（20）、layout（17）、pagination（5）、settings（10）、format（3）、wheel（8）、nativeWheel（4）、i18n（5）、catalog 新增使用频率排序 1 项，共 73 个测试用例 | 73/73 通过 |
-| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复，共 104 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 104/104 通过（Google Chrome headless） |
+| `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复/磨砂背景渐层与霜纹，共 105 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 105/105 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 41 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项、macOS 应用本地化名称与第三方默认名保护 3 项 | 42/42 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
 | `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.0_aarch64.dmg` 2.90 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `202197527fc084f20110dc8e06bb584cdbd7b4050fee113067f2d00a169640fb` |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `fec5d05253f472a69fc8f0e141cc1a01096026ae7be98dda8f57e948295c87bb` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 

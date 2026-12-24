@@ -186,6 +186,18 @@ async function main() {
     await grid.waitFor({ state: 'visible', timeout: 10000 });
     ok((await page.locator('.pages-slide.is-active .tile').count()) === 48, '首页应显示 8×6=48 个位置');
     ok((await page.locator('.page-dot').count()) === 2, '57 个示例应用在 8×6 下应分 2 页');
+    const frost = await page.locator('.wallpaper-frost').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        opacity: Number.parseFloat(style.opacity),
+        hasGradient: style.backgroundImage.includes('radial-gradient'),
+        hasFrostTexture: getComputedStyle(node, '::before').backgroundImage.includes('data:image/svg+xml'),
+      };
+    });
+    ok(
+      frost.opacity > 0.7 && frost.hasGradient && frost.hasFrostTexture,
+      `背景应包含磨砂渐层与霜纹质感（${JSON.stringify(frost)}）`,
+    );
     const firstFrame = await page.evaluate(() => {
       const app = document.querySelector('.app');
       return {

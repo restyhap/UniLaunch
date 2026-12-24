@@ -295,6 +295,30 @@ select:focus-visible {
   transform: scale(1.04);
 }
 
+/* 磨砂玻璃背景：在已模糊壁纸上叠加冷白雾面、柔和高光与云絮状霜纹，
+   全屏不使用额外 backdrop-filter/filter，避免拖拽与翻页时增加合成开销。 */
+.wallpaper-frost {
+  position: absolute;
+  inset: 0;
+  opacity: var(--wall-frost, 0.89);
+  background:
+    radial-gradient(90% 68% at 16% 8%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 38%, transparent 68%),
+    radial-gradient(72% 58% at 86% 18%, rgba(190, 218, 255, 0.15) 0%, transparent 66%),
+    radial-gradient(100% 80% at 52% 100%, rgba(6, 10, 28, 0.26) 0%, transparent 72%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 44%, rgba(10, 16, 38, 0.12) 100%);
+  transition: opacity 180ms ease;
+}
+
+.wallpaper-frost::before {
+  content: "";
+  position: absolute;
+  inset: -8%;
+  opacity: 0.2;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='420'%3E%3Cfilter id='frost'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.025 .045' numOctaves='3' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23frost)'/%3E%3C/svg%3E");
+  background-size: 520px 520px;
+}
+
 .wallpaper-grain {
   position: absolute;
   inset: 0;

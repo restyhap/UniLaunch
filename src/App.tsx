@@ -2092,6 +2092,8 @@ export default function App() {
   // ---------------------------------------------------------------------------
   const appStyle: CssVars = {
     '--wall-blur': `${settings.backgroundBlur}px`,
+    // 磨砂玻璃覆盖层强度跟随背景磨砂滑块：0px 完全关闭，默认 16px 约 89%。
+    '--wall-frost': `${Math.min(1, Math.max(0, settings.backgroundBlur / 18)).toFixed(3)}`,
     '--side-pad': `${layout.sidePad}px`,
   };
   const modifier = modifierKeyLabel(platform);
@@ -2136,6 +2138,7 @@ export default function App() {
     >
       <div className="backdrop" aria-hidden="true">
         <div className="wallpaper" />
+        <div className="wallpaper-frost" />
         <div className="wallpaper-grain" />
         <div className="wallpaper-shade" />
       </div>
