@@ -217,6 +217,11 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`autoFrostValues` 固定返回截图确认预设 `{ blur:20, texture:30, opacity:51, clarity:20 }`，不再受旧隐藏字段 `backgroundBlur` 影响；自动与手动默认效果完全一致，手动关闭自动后仍可逐项独立调整。E2E 自动模式检查滑块值/自动文案/`--wall-frost=0.510`/`--wall-texture=0.300`；暮色壁纸默认透出断言 `--wall-show=0.890`。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**；`npx tauri build` 成功；DMG `UniLaunch_0.3.3_aarch64.dmg`（3,104,583 bytes，SHA-256 `706ca0e246ac0af2dcb9ebaf83c6d35f866e6cbfcbd24c5d56240dcb45476c3a`），`hdiutil verify` VALID。版本同步升至 **0.3.3**。
 
+### 4.2.19 默认雾面亮度修正为 50%（0.3.4）
+
+- **校正**：用户最终确认默认值为背景模糊 20px、磨砂颗粒 30%、**雾面亮度 50%**、桌面透出 20%；`DEFAULT_SETTINGS.frostOpacity` 与 `autoFrostValues` 固定预设的 opacity 同步由 51 改为 50，E2E 默认值/自动文案/`--wall-frost=0.500` 及文档同步。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**；`npx tauri build` 成功；DMG `UniLaunch_0.3.4_aarch64.dmg`（3,104,414 bytes，SHA-256 `af64e0d8f293a025ca3e03f07aee5bcfadcd9fe3bb6f8ff2b734509d5a50b7bd`），`hdiutil verify` VALID；版本升至 **0.3.4**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

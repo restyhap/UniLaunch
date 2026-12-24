@@ -953,9 +953,9 @@ async function main() {
         !(await frostClaritySlider.isDisabled()) &&
         (await frostBlurSlider.inputValue()) === '20' &&
         (await frostTextureSlider.inputValue()) === '30' &&
-        (await frostOpacitySlider.inputValue()) === '51' &&
+        (await frostOpacitySlider.inputValue()) === '50' &&
         (await frostClaritySlider.inputValue()) === '20',
-      '默认参数应为截图值：模糊 20px / 颗粒 30% / 亮度 51% / 透出 20%，并允许手动调整',
+      '默认参数应为确认值：模糊 20px / 颗粒 30% / 亮度 50% / 透出 20%，并允许手动调整',
     );
     await frostAutoSwitch.click();
     await waitForSettings(page, (s) => s.frostAuto === true, '开启透明磨砂自动调节');
@@ -967,18 +967,18 @@ async function main() {
       };
     });
     ok(
-      (await frostPanel.textContent())?.includes('自动参数：模糊 20px · 颗粒 30% · 亮度 51%') &&
+      (await frostPanel.textContent())?.includes('自动参数：模糊 20px · 颗粒 30% · 亮度 50%') &&
         (await frostBlurSlider.isDisabled()) &&
         (await frostTextureSlider.isDisabled()) &&
         (await frostOpacitySlider.isDisabled()) &&
         (await frostClaritySlider.isDisabled()) &&
         (await frostBlurSlider.inputValue()) === '20' &&
         (await frostTextureSlider.inputValue()) === '30' &&
-        (await frostOpacitySlider.inputValue()) === '51' &&
+        (await frostOpacitySlider.inputValue()) === '50' &&
         (await frostClaritySlider.inputValue()) === '20' &&
-        autoFrostReadback.frost === '0.510' &&
+        autoFrostReadback.frost === '0.500' &&
         autoFrostReadback.texture === '0.300',
-      `自动调节应保持用户确认的 20px / 30% / 51% / 20% 默认效果（${JSON.stringify(autoFrostReadback)}）`,
+      `自动调节应保持用户确认的 20px / 30% / 50% / 20% 默认效果（${JSON.stringify(autoFrostReadback)}）`,
     );
     await frostAutoSwitch.click();
     await waitForSettings(page, (s) => s.frostAuto === false, '关闭透明磨砂自动调节后保留当前参数');
@@ -1030,8 +1030,8 @@ async function main() {
       texture: node.style.getPropertyValue('--wall-texture'),
     }));
     ok(
-      autoFrostStyle.frost === '0.510' && autoFrostStyle.texture === '0.300',
-      `重新开启自动调节应恢复默认 20px / 30% / 51% / 20% 效果（${JSON.stringify(autoFrostStyle)}）`,
+      autoFrostStyle.frost === '0.500' && autoFrostStyle.texture === '0.300',
+      `重新开启自动调节应恢复默认 20px / 30% / 50% / 20% 效果（${JSON.stringify(autoFrostStyle)}）`,
     );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
