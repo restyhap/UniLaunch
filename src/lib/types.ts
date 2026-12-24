@@ -115,6 +115,8 @@ export interface RuntimeInfo {
   defaultHotkey: string;
   /** macOS 检测到 Sidebar（底栏替代工具）正在运行，底栏需预留安全区。 */
   sidebarActive: boolean;
+  /** 屏幕顶部安全区高度（pts）：刘海屏/菜单栏区域，用于下移顶栏并避免搜索框被遮挡。 */
+  safeTop: number;
 }
 
 export type GesturePermission = 'granted' | 'denied' | 'unavailable';

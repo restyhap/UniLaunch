@@ -216,6 +216,43 @@ async function main() {
     });
     ok(firstFrame.animatedGrids === 0, '分页网格首屏不应播放逐项/整页入场动画以免掉帧');
     ok(firstFrame.appOverflow === 'clip', '根容器应使用 overflow: clip，避免聚焦/拖拽造成横向偷滚');
+    const notchSafe = await page.evaluate(() => {
+      const app = document.querySelector('.app');
+      const topbar = document.querySelector('.topbar');
+      const field = document.querySelector('.search-field');
+      if (!app || !topbar || !field) {
+        return null;
+      }
+      const inlineSafe = app.style.getPropertyValue('--safe-top');
+      const before = {
+        barHeight: topbar.getBoundingClientRect().height,
+        searchTop: field.getBoundingClientRect().top,
+        inlineSafe,
+      };
+      app.style.setProperty('--safe-top', '38px');
+      const barRect = topbar.getBoundingClientRect();
+      const fieldRect = field.getBoundingClientRect();
+      const after = {
+        barHeight: barRect.height,
+        searchTop: fieldRect.top,
+        searchBottom: fieldRect.bottom,
+      };
+      if (inlineSafe) {
+        app.style.setProperty('--safe-top', inlineSafe);
+      } else {
+        app.style.removeProperty('--safe-top');
+      }
+      return { before, after };
+    });
+    ok(
+      notchSafe !== null &&
+        notchSafe.before.inlineSafe.trim() === '0px' &&
+        notchSafe.before.barHeight === 84 &&
+        notchSafe.after.barHeight === 122 &&
+        notchSafe.after.searchTop >= 38 &&
+        notchSafe.after.searchBottom <= 122,
+      `刘海安全区 38px 应使顶栏增高到 122px 并把搜索框完整移到刘海下方（${JSON.stringify(notchSafe)}）`,
+    );
     const cols = await grid.evaluate((node) => getComputedStyle(node).getPropertyValue('--cols').trim());
     ok(cols === '8', `网格 --cols 应为 8（实际 ${cols}）`);
     ok(

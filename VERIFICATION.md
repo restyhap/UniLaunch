@@ -204,6 +204,13 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **变更**：`DEFAULT_SETTINGS` 更新为 `frostAuto=false`、`frostBlur=20`、`frostTexture=30`、`frostOpacity=51`、`frostClarity=20`（`backgroundBlur=15` 保留作自动模式内部基准，默认壁纸仍为 `frosted`）；`frost.test.ts` 默认值与持久化默认回退断言、E2E 默认滑块值/文案断言同步更新；版本号升级 **0.3.1**（`package.json`、`package-lock.json`、`Cargo.toml`、`Cargo.lock`、`tauri.conf.json`、浏览器 `api.ts` 回退版本、README、发布说明）。
 - **验证**：`npm run typecheck` 0 error；Vitest **76/76**；Rust **42/42**；E2E **113/113**；`npx tauri build` 成功；DMG `UniLaunch_0.3.1_aarch64.dmg`（3,104,119 bytes，SHA-256 `7c4a5b7a2d557b34e348cd8acefc330a9fca26c780d991560c83a995d3edd377`），`hdiutil verify` VALID。
 
+### 4.2.17 刘海屏/菜单栏安全区适配（0.3.2）
+
+- **问题**：本机屏幕 2056×1329，`NSScreen.safeAreaInsets.top=38pt`，`auxiliaryTopLeftArea=(0,1291,918,38)`、`auxiliaryTopRightArea=(1138,1291,918,38)`（中间 220pt 为刘海区）。旧顶栏总高 84px、内容约从 y=22 开始，居中搜索框顶部落在刘海区域内，导致搜索栏上半截被遮住/无法完整显示。
+- **后端**：`RuntimeInfo` 新增 `safeTop`；macOS `screen_safe_top` 读取当前窗口所在 `NSScreen.safeAreaInsets`（旧系统不支持选择器时回退 0，并钳制 0–120）；`runtime_info` 返回实际安全区高度，前端启动/焦点刷新时同步。
+- **前端**：`App` 写入 `--safe-top` 并传给 `computeLayout`；`layout.ts` 新增 `safeTop` 并在可用高度中扣除（120px 下限保护），自动/手动行列会同步适配。CSS `.topbar` 高度改为 `calc(84px + var(--safe-top))`、顶部 padding 改为 `calc(20px + var(--safe-top))`，窄屏断点同样叠加；搜索框整体下移 `safeTop`，无刘海屏（safeTop=0）行为不变。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**（新增 1440×500 + 38px 刘海安全区自动行数 3→2、预算包含 safeTop 断言）；Rust **42/42**；E2E **114/114**（新增注入 `--safe-top:38px` 后顶栏 84→122px、搜索框 top≥38 / bottom≤122 且完整在刘海下方断言）；`npx tauri build` 成功，DMG `UniLaunch_0.3.2_aarch64.dmg`（3,103,644 bytes，SHA-256 `58a64eb34a7ad5115fe48f553acecca7faf82e73cabf980de57c8b9c3240864f`），`hdiutil verify` VALID；真机新构建截图确认搜索栏完整显示在刘海下方。版本同步升至 **0.3.2**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

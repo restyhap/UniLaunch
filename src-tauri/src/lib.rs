@@ -85,6 +85,49 @@ struct RuntimeInfo {
     default_hotkey: &'static str,
     /// macOS 正在运行 Sidebar（Dock/底栏替代工具）时为 true，前端据此给底栏预留安全区。
     sidebar_active: bool,
+    /// 屏幕顶部安全区高度（pts）：刘海屏/菜单栏区域为 38 等，前端据此下移顶栏搜索框。
+    safe_top: f64,
+}
+
+#[cfg(target_os = "macos")]
+fn screen_safe_top(app: &AppHandle) -> f64 {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSEdgeInsets;
+
+    unsafe {
+        let mut screen: *mut AnyObject = std::ptr::null_mut();
+        if let Some(window) = app.get_webview_window("main") {
+            if let Ok(ptr) = window.ns_window() {
+                let ns_window = ptr.cast::<AnyObject>();
+                let current: *mut AnyObject = msg_send![ns_window, screen];
+                if !current.is_null() {
+                    screen = current;
+                }
+            }
+        }
+        if screen.is_null() {
+            screen = msg_send![objc2::class!(NSScreen), mainScreen];
+        }
+        if screen.is_null() {
+            return 0.0;
+        }
+        let responds: bool = msg_send![screen, respondsToSelector: objc2::sel!(safeAreaInsets)];
+        if !responds {
+            return 0.0;
+        }
+        let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
+        if insets.top.is_finite() {
+            insets.top.clamp(0.0, 120.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_safe_top(_app: &AppHandle) -> f64 {
+    0.0
 }
 
 fn sidebar_active() -> bool {
@@ -139,7 +182,7 @@ fn save_state(state: State<'_, AppState>, value: serde_json::Value) -> Result<()
 }
 
 #[tauri::command]
-fn runtime_info(state: State<'_, AppState>) -> RuntimeInfo {
+fn runtime_info(app: AppHandle, state: State<'_, AppState>) -> RuntimeInfo {
     let hotkey = state.hotkey.lock().ok().and_then(|current| current.clone());
     RuntimeInfo {
         version: env!("CARGO_PKG_VERSION"),
@@ -150,6 +193,7 @@ fn runtime_info(state: State<'_, AppState>) -> RuntimeInfo {
         hotkey,
         default_hotkey: DEFAULT_HOTKEY,
         sidebar_active: sidebar_active(),
+        safe_top: screen_safe_top(&app),
     }
 }
 

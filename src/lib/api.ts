@@ -98,10 +98,11 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.3.1',
+    version: '0.3.2',
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
+    safeTop: 0,
     configDir: translate(getActiveLocale(), 'api.webConfigDir'),
     cacheDir: '—',
     hotkey: 'Alt+Space',

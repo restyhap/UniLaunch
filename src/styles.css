@@ -518,12 +518,13 @@ select:focus-visible {
   position: relative;
   z-index: 30;
   flex: none;
-  height: 84px;
+  /* 刘海屏/菜单栏安全区：整条顶栏增高并下移，搜索框始终完整露出在刘海下方。 */
+  height: calc(84px + var(--safe-top, 0px));
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 480px) minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 20px 28px 14px;
+  padding: calc(20px + var(--safe-top, 0px)) 28px 14px;
 }
 
 .topbar-left {
@@ -3114,7 +3115,7 @@ select:focus-visible {
   .topbar {
     grid-template-columns: minmax(0, 1fr) minmax(240px, 440px) minmax(0, 1fr);
     gap: 12px;
-    padding: 20px 20px 12px;
+    padding: calc(20px + var(--safe-top, 0px)) 20px 12px;
   }
 
   .edit-banner-sub {

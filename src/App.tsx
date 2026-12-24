@@ -626,6 +626,7 @@ export default function App() {
         columns: settings.columns,
         rows: settings.rows,
         showLabels: settings.showLabels,
+        safeTop: runtime?.safeTop ?? 0,
       }),
     [
       viewport.width,
@@ -634,6 +635,7 @@ export default function App() {
       settings.columns,
       settings.rows,
       settings.showLabels,
+      runtime?.safeTop,
     ],
   );
 
@@ -2181,7 +2183,10 @@ export default function App() {
   // 渲染
   // ---------------------------------------------------------------------------
   const frostedWallpaper = settings.wallpaper === 'frosted';
+  const safeTop = Math.max(0, Math.min(120, runtime?.safeTop ?? 0));
   const appStyle: CssVars = {
+    // 刘海屏/菜单栏顶部安全区：顶栏整体下移，搜索框不再被刘海遮挡。
+    '--safe-top': `${safeTop}px`,
     // 同一套真实模糊/颗粒/亮度/透出参数适用于透明磨砂与其余 CSS 壁纸。
     '--wall-blur': `${frostValues.blur}px`,
     '--wall-frost': (frostValues.opacity / 100).toFixed(3),

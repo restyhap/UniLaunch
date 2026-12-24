@@ -128,6 +128,20 @@ describe('computeLayout · automatic defaults', () => {
     expect(layout.pageSize).toBe(layout.cols * layout.rows);
   });
 
+  it('reserves the macOS notch safe area before fitting automatic rows', () => {
+    const base = {
+      iconSize: 'md' as const,
+      columns: 'auto' as const,
+      rows: 'auto' as const,
+      showLabels: true,
+    };
+    const normal = computeLayout(1440, 500, base);
+    const notched = computeLayout(1440, 500, { ...base, safeTop: 38 });
+    expect(normal.rows).toBe(3);
+    expect(notched.rows).toBe(2);
+    expect(heightUsed(notched)).toBeLessThanOrEqual(500 - TOP_INSET - 38 - BOTTOM_INSET + 0.01);
+  });
+
   it('automatic page content fits in the viewport budget', () => {
     for (const [width, height] of [
       [960, 640],
