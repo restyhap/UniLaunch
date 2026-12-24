@@ -914,11 +914,11 @@ async function main() {
         !(await frostTextureSlider.isDisabled()) &&
         !(await frostOpacitySlider.isDisabled()) &&
         !(await frostClaritySlider.isDisabled()) &&
-        (await frostBlurSlider.inputValue()) === '30' &&
-        (await frostTextureSlider.inputValue()) === '20' &&
-        (await frostOpacitySlider.inputValue()) === '60' &&
+        (await frostBlurSlider.inputValue()) === '20' &&
+        (await frostTextureSlider.inputValue()) === '30' &&
+        (await frostOpacitySlider.inputValue()) === '51' &&
         (await frostClaritySlider.inputValue()) === '20',
-      '默认参数应为当前调校值：模糊 30px / 颗粒 20% / 亮度 60% / 透出 20%，并允许手动调整',
+      '默认参数应为截图值：模糊 20px / 颗粒 30% / 亮度 51% / 透出 20%，并允许手动调整',
     );
     await frostAutoSwitch.click();
     await waitForSettings(page, (s) => s.frostAuto === true, '开启透明磨砂自动调节');

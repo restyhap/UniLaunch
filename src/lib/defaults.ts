@@ -78,10 +78,10 @@ export const DEFAULT_SETTINGS: Settings = {
   wallpaper: 'frosted',
   // 默认使用用户当前调校的透明磨砂参数（2026-12-24）。
   frostAuto: false,
-  frostOpacity: 60,
+  frostOpacity: 51,
   frostClarity: 20,
-  frostBlur: 30,
-  frostTexture: 20,
+  frostBlur: 20,
+  frostTexture: 30,
   backgroundBlur: 15,
   iconSize: 'md',
   showLabels: true,

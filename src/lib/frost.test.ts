@@ -10,10 +10,10 @@ describe('frosted wallpaper parameters', () => {
     expect(autoFrostValues(36)).toEqual({ opacity: 38, clarity: 55, blur: 40, texture: 60 });
     expect(autoFrostValues(100)).toEqual({ opacity: 38, clarity: 55, blur: 40, texture: 60 });
     expect(effectiveFrostValues(DEFAULT_SETTINGS)).toEqual({
-      opacity: 60,
+      opacity: 51,
       clarity: 20,
-      blur: 30,
-      texture: 20,
+      blur: 20,
+      texture: 30,
     });
   });
 
@@ -54,9 +54,9 @@ describe('frosted wallpaper parameters', () => {
     expect(merged.frostBlur).toBe(60);
     expect(merged.frostTexture).toBe(0);
     expect(mergeSettings({}).frostAuto).toBe(false);
-    expect(mergeSettings({}).frostBlur).toBe(30);
-    expect(mergeSettings({}).frostTexture).toBe(20);
-    expect(mergeSettings({}).frostOpacity).toBe(60);
+    expect(mergeSettings({}).frostBlur).toBe(20);
+    expect(mergeSettings({}).frostTexture).toBe(30);
+    expect(mergeSettings({}).frostOpacity).toBe(51);
     expect(mergeSettings({}).frostClarity).toBe(20);
   });
 });

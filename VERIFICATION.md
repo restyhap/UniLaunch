@@ -198,6 +198,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **真机验证**：启动新构建后，激活 OpenChamber 让 UniLaunch 保持可见但处于非激活态，向计算器图块中心 (1838,187) 发送原生 CoreGraphics `CGEvent` 鼠标按下/抬起；`Calculator` 未运行 → 2.5s 内进程 92209 启动并成为前台，证明第一次真实点击即可启动（测试后已退出 Calculator/App Store）。此前 `System Events` 点击 App Store 也已成功。
 - **验证**：`npm run typecheck` 0 error；Vitest **76/76**；Rust **42/42**；E2E **113/113**（新增默认顺序/默认值/自动模式/非磨砂壁纸同面板与 `--wall-show`、CSS 模糊及独立纹理断言）；`npx tauri build` 成功（DMG SHA-256 `e9817dc79c5ef4bb529ff4d873661671f08c93d467851c9e714762bf028bbd23`，`hdiutil verify` VALID；DMG 内 `UniLaunch.app`、`Applications -> /Applications`、bundle id `com.unilaunch.desktop`、版本 0.3.0 均已回读；ad-hoc 签名，未公证）。
 
+### 4.2.16 默认质感参数校正为确认截图值（0.3.1）
+
+- **需求**：把默认值设为截图确认值：背景模糊 20px、磨砂颗粒 30%、雾面亮度 51%、桌面透出 20%。
+- **变更**：`DEFAULT_SETTINGS` 更新为 `frostAuto=false`、`frostBlur=20`、`frostTexture=30`、`frostOpacity=51`、`frostClarity=20`（`backgroundBlur=15` 保留作自动模式内部基准，默认壁纸仍为 `frosted`）；`frost.test.ts` 默认值与持久化默认回退断言、E2E 默认滑块值/文案断言同步更新；版本号升级 **0.3.1**（`package.json`、`package-lock.json`、`Cargo.toml`、`Cargo.lock`、`tauri.conf.json`、浏览器 `api.ts` 回退版本、README、发布说明）。
+- **验证**：`npm run typecheck` 0 error；Vitest **76/76**；Rust **42/42**；E2E **113/113**；`npx tauri build` 成功；DMG `UniLaunch_0.3.1_aarch64.dmg`（3,104,119 bytes，SHA-256 `7c4a5b7a2d557b34e348cd8acefc330a9fca26c780d991560c83a995d3edd377`），`hdiutil verify` VALID。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
