@@ -30,6 +30,13 @@ import type { LanguageCode } from './i18nCore';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type WallpaperId = 'aurora' | 'dawn' | 'dusk' | 'frosted';
+
+/** 透明磨砂壁纸参数（0–100）。 */
+export interface FrostSettings {
+  frostAuto: boolean;
+  frostOpacity: number;
+  frostClarity: number;
+}
 export type IconSize = 'sm' | 'md' | 'lg';
 export type SortMode = 'default' | 'name' | 'recent' | 'frequency' | 'custom';
 export type GroupingMode = 'classic' | 'category' | 'flat';
@@ -51,6 +58,10 @@ export interface Settings {
   language: LanguageCode;
   theme: ThemeMode;
   wallpaper: WallpaperId;
+  /** 透明磨砂参数；仅 wallpaper==='frosted' 时显示并可调。 */
+  frostAuto: boolean;
+  frostOpacity: number;
+  frostClarity: number;
   /** 背景磨砂模糊半径（px），0–36。 */
   backgroundBlur: number;
   iconSize: IconSize;

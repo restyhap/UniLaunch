@@ -898,6 +898,52 @@ async function main() {
         frostedBackdrop.backgroundImage.includes('gradient'),
       `透明磨砂壁纸应使用透明背景并保留浏览器预览承载层（${JSON.stringify(frostedBackdrop)}）`,
     );
+    const frostPanel = drawer.locator('.frost-panel');
+    await frostPanel.waitFor();
+    const frostAutoSwitch = frostPanel.locator('button[role="switch"][aria-label="自动调节"]');
+    const frostOpacitySlider = frostPanel.locator('input[type="range"][aria-label="磨砂浓度"]');
+    const frostClaritySlider = frostPanel.locator('input[type="range"][aria-label="桌面清晰度"]');
+    ok(
+      (await frostPanel.textContent())?.includes('自动参数：磨砂浓度 30% · 清晰度 55%') &&
+        (await frostAutoSwitch.getAttribute('aria-checked')) === 'true' &&
+        (await frostOpacitySlider.isDisabled()) &&
+        (await frostClaritySlider.isDisabled()),
+      '选中透明磨砂时应显示自动调节参数栏，并由自动模式按当前背景磨砂计算参数',
+    );
+    await frostAutoSwitch.click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.frost-panel button[role="switch"][aria-label="自动调节"]')?.getAttribute('aria-checked') ===
+        'false',
+    );
+    const setRange = async (locator, value) => {
+      await locator.evaluate((element, next) => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(element, String(next));
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      }, value);
+    };
+    await setRange(frostOpacitySlider, 68);
+    await setRange(frostClaritySlider, 82);
+    await waitForSettings(
+      page,
+      (s) => s.frostAuto === false && s.frostOpacity === 68 && s.frostClarity === 82,
+      '透明磨砂手动参数写入设置',
+    );
+    const manualFrostStyle = await page.locator('.app').evaluate((node) => {
+      const style = node.style;
+      return { frost: style.getPropertyValue('--wall-frost'), shade: style.getPropertyValue('--wall-shade') };
+    });
+    ok(
+      manualFrostStyle.frost === '0.680' && manualFrostStyle.shade === '0.413',
+      `手动调节磨砂浓度/清晰度应立即反映到背景层（${JSON.stringify(manualFrostStyle)}）`,
+    );
+    await frostAutoSwitch.click();
+    await waitForSettings(page, (s) => s.frostAuto === true, '重新启用透明磨砂自动调节');
+    ok(
+      (await page.locator('.app').evaluate((node) => node.style.getPropertyValue('--wall-frost'))) === '0.300',
+      '重新开启自动调节应恢复按背景磨砂计算的值',
+    );
     await drawer.locator('.wp-option').filter({ hasText: '暮色' }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-wp') === 'dusk');
     ok(true, '切换壁纸应立即生效');

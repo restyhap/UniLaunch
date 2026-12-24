@@ -349,8 +349,10 @@ select:focus-visible {
 .wallpaper-shade {
   position: absolute;
   inset: 0;
+  opacity: var(--wall-shade, 1);
   background: radial-gradient(120% 95% at 50% 42%, rgba(7, 11, 28, 0.1) 0%, rgba(7, 11, 28, 0.28) 60%, rgba(5, 8, 22, 0.58) 100%),
     linear-gradient(180deg, rgba(5, 9, 24, 0.44) 0%, rgba(5, 9, 24, 0.16) 24%, rgba(5, 9, 24, 0.16) 72%, rgba(5, 9, 24, 0.46) 100%);
+  transition: opacity 180ms ease;
 }
 
 /* --------------------------------------------------------------------------
@@ -2126,6 +2128,43 @@ select:focus-visible {
   transform: translateY(-50%);
   color: var(--text-muted);
   pointer-events: none;
+}
+
+.frost-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--divider);
+  animation: fade-in 180ms ease both;
+}
+
+.frost-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.frost-panel-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.frost-panel .setting-item {
+  margin: 0;
+  padding: 0;
+  gap: 8px;
+}
+
+.range:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .range-row {

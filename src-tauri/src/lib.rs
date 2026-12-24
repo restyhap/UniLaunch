@@ -352,6 +352,8 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
 
 /// 在透明窗口的 WebView 下方安装系统级毛玻璃视图：当壁纸设为“透明磨砂”时，
 /// WebView 背景透明，桌面壁纸会先经过 NSVisualEffectView 实时模糊再透出。
+/// 在透明窗口的 WebView 下方安装系统级毛玻璃视图（独立于 WebView 的容器），
+/// 使“透明磨砂”壁纸可以单独调节原生模糊强度，而不影响前端内容透明度。
 #[cfg(target_os = "macos")]
 fn install_visual_effect(window: &tauri::WebviewWindow) {
     use objc2::msg_send;
@@ -367,27 +369,74 @@ fn install_visual_effect(window: &tauri::WebviewWindow) {
         if content.is_null() {
             return;
         }
-        let cls = objc2::class!(NSVisualEffectView);
-        let effect: *mut AnyObject = msg_send![cls, alloc];
+        let bounds: NSRect = msg_send![content, bounds];
+
+        let container_cls = objc2::class!(NSView);
+        let container: *mut AnyObject = msg_send![container_cls, alloc];
+        let container: *mut AnyObject = msg_send![container, init];
+        if container.is_null() {
+            return;
+        }
+        let _: () = msg_send![container, setFrame: bounds];
+        let _: () = msg_send![container, setAutoresizingMask: 18_usize];
+
+        let effect_cls = objc2::class!(NSVisualEffectView);
+        let effect: *mut AnyObject = msg_send![effect_cls, alloc];
         let effect: *mut AnyObject = msg_send![effect, init];
         if effect.is_null() {
             return;
         }
-        let bounds: NSRect = msg_send![content, bounds];
         let _: () = msg_send![effect, setFrame: bounds];
         let _: () = msg_send![effect, setAutoresizingMask: 18_usize];
         // UnderWindowBackground：在窗口后方模糊桌面壁纸；BehindWindow 混合；Active 保持启用。
         let _: () = msg_send![effect, setMaterial: 21_i64];
         let _: () = msg_send![effect, setBlendingMode: 0_i64];
         let _: () = msg_send![effect, setState: 1_i64];
+
         let _: () = msg_send![content, setAutoresizingMask: 18_usize];
         let _: () = msg_send![content, removeFromSuperview];
-        let _: () = msg_send![effect, addSubview: content];
-        let _: () = msg_send![ns_window, setContentView: effect];
+        let _: () = msg_send![container, addSubview: effect];
+        let _: () = msg_send![container, addSubview: content];
+        let _: () = msg_send![ns_window, setContentView: container];
         let _: () = msg_send![ns_window, setOpaque: false];
         let clear: *mut AnyObject = msg_send![objc2::class!(NSColor), clearColor];
         let _: () = msg_send![ns_window, setBackgroundColor: clear];
     }
+}
+
+/// 调整原生毛玻璃透出的清晰度（0–100）：数值越高，NSVisualEffectView 越透明，桌面/窗口轮廓越清晰。
+#[tauri::command]
+fn set_frosted_clarity(app: AppHandle, clarity: f64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        let Some(window) = app.get_webview_window("main") else {
+            return Ok(());
+        };
+        let Ok(ptr) = window.ns_window() else {
+            return Ok(());
+        };
+        let clarity = clarity.clamp(0.0, 100.0);
+        let alpha = 1.0 - (clarity / 100.0) * 0.8;
+        unsafe {
+            let ns_window = ptr.cast::<AnyObject>();
+            let container: *mut AnyObject = msg_send![ns_window, contentView];
+            if !container.is_null() {
+                // 容器子视图顺序为 [NSVisualEffectView, WebView]，firstObject 即原生毛玻璃层。
+                let subviews: *mut AnyObject = msg_send![container, subviews];
+                if !subviews.is_null() {
+                    let effect: *mut AnyObject = msg_send![subviews, firstObject];
+                    if !effect.is_null() {
+                        let _: () = msg_send![effect, setAlphaValue: alpha];
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, clarity);
+    Ok(())
 }
 
 /// 显示启动台：铺满屏幕并聚焦；隐藏→显示时做整窗淡入。
@@ -585,7 +634,8 @@ pub fn run() {
             open_gesture_settings,
             takeover_system_gestures,
             restore_system_gestures,
-            open_trackpad_settings
+            open_trackpad_settings,
+            set_frosted_clarity
         ])
         .setup(|app| {
             let handle = app.handle().clone();

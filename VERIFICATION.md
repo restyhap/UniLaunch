@@ -33,9 +33,9 @@
 
 ```bash
 npm run typecheck        # tsc --noEmit → 0 error
-npx vitest run           # 8 files / 73 tests passed
-npm run test:e2e         # Playwright-core + Chrome headless → 109 项断言通过
-(cd src-tauri && cargo test)   # 36 passed; 0 failed
+npx vitest run           # 9 files / 76 tests passed
+npm run test:e2e         # Playwright-core + Chrome headless → 112 项断言通过
+(cd src-tauri && cargo test)   # 42 passed; 0 failed
 npx tauri build          # release 构建 + 打包成功（0.3.0）
 hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg   # VALID
 ```
@@ -43,7 +43,7 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 测试构成：
 
 - Vitest 67：catalog 20、layout 17、pagination 5、settings 10、format 3、wheel 8（噪声惯性不连跳、反号抖动、反向新滑动、无长停顿连续两滑到第 3 页等）、nativeWheel 4（长单轮手指手势只翻一页、惯性忽略、新手势替代旧惯性才能翻下一页等）。
-- Rust 39：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1。
+- Rust 42：原有 14 + 四指手势状态机 16 + 系统手势冲突/备份 3 + 删除安全校验 2 + 空白图标检测 1 + 原生滚轮相位桥 3 + 其他 3。
 - E2E 109：整页横滑轨道、默认平铺、拖到应用中央动态提示、默认文件夹名、命名创建、拖到已有文件夹追加成员、文件夹拖动排序 token、文件夹浮层弹窗/内部键盘焦点/拖出卡片移出成员并回到原排序位置/移出提示与空文件夹清理/刷新后自定义文件夹保留；根容器 `overflow: clip` 与分页网格无入场动画；新增首行悬停 clip-path 顶部余量、顶栏无整理/刷新按钮且无 × 隐藏、三页分页点与逐帧噪声惯性/紧接着第二次滑动逐页切换；覆盖搜索、键盘、重命名、隐藏撤销、常态拖拽重排、设置持久化、空白隐藏、系统应用删除禁用/普通应用确认删除等。
 
 产物（构建于 2026-12-23）：
@@ -161,6 +161,16 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - CSS：`[data-wp="frosted"]` 变量为透明，`.wallpaper-frost` 冷白雾面/霜纹与 `.wallpaper-shade` 叠加其上；其他三套壁纸继续绘制不透明背景，不影响显示。浏览器预览通过 `.app[data-runtime="web"][data-wp="frosted"] .backdrop` 模拟桌面渐变承载磨砂观感；缩略预览同步换成磨砂玻璃样式。
 - **真机实测**：用户当前原壁纸为 `graphite`，重启新构建后 `state.json` 自动变为 `wallpaper:"frosted"`；真实窗口截图显示桌面壁纸经透明毛玻璃模糊透出，系统图标与中文应用名清晰可见。
 - 验证：`npm run typecheck` 0 error；Vitest **73/73**（settings 迁移测试新增 graphite→frosted）；Rust **42/42**；E2E **109/109**（新增壁纸 4 项含透明磨砂且无石墨、透明 backdrop 背景透明与浏览器预览承载层断言）；`npx tauri build` 成功（DMG SHA-256 `dfe1d78d7fe8d947742f0a42e682b8f1637b85a60d882e7d3d240cfff6dd57b2`），`hdiutil verify` VALID。
+
+### 4.2.12 透明磨砂参数栏与原生桌面清晰度
+
+- **根因**：原透明磨砂把原生 `NSVisualEffectView` 固定为全强度、前端霜雾遮罩默认约 0.89，背景窗口/文件的轮廓被雾面掩盖；用户需要可选参数并能自动调节。
+- **设置模型**：`Settings` 新增 `frostAuto`（默认 `true`）、`frostOpacity`（0–100，默认 30）、`frostClarity`（0–100，默认 55）；`mergeSettings` 校验并钳制持久化值，旧配置缺省时自动补全默认。`src/lib/frost.ts` 的 `autoFrostValues/effectiveFrostValues` 负责自动与手动计算（自动磨砂浓度随“背景磨砂”滑块从 14%→50% 联动，清晰度取平衡值 55%）。
+- **参数栏**：设置→外观仅在壁纸选中“透明磨砂”时显示“透明磨砂参数”面板；含“自动调节”开关、磨砂浓度滑杆与桌面清晰度滑杆及 9 语言提示。自动模式下两滑杆禁用并显示自动参数；关闭自动后保留当前自动值可手动调整；重新开启自动立即恢复联动值。
+- **前端变量**：透明磨砂下 `--wall-frost = frostOpacity / 100`、`--wall-shade = 0.35 + (1 - frostClarity / 100) * 0.35`，其他壁纸保持原背景磨砂逻辑。
+- **原生清晰度**：`lib.rs` 把毛玻璃层与 WebView 放入独立容器（子视图顺序 `[NSVisualEffectView, WebView]`），新增 Tauri 命令 `set_frosted_clarity(clarity)` 按 `alpha = 1 - clarity / 100 * 0.8` 调整 `NSVisualEffectView.alphaValue`，在不影响前端文字/图标透明度的前提下让背后的窗口与文件轮廓可调；`api.ts` 暴露 `setFrostedClarity`，`App` 在透明磨砂模式下随有效清晰度同步。
+- **真机实测**：运行新打包 `UniLaunch.app` 后，透明磨砂截图中可清晰看到背后窗口/文字轮廓；参数面板显示“自动参数：磨砂浓度 30% · 清晰度 55%”，滑杆与开关在自动/手动间正常切换。
+- **验证**：`npm run typecheck` 0 error；Vitest **76/76**（新增 `frost.test.ts` 3 项：自动联动、手动钳制、持久化合并）；Rust **42/42**；E2E **112/112**（新增透明磨砂面板默认自动/禁用态、关闭自动调 68%/82% 即时反映到 CSS 变量并持久化、重开自动恢复 30% 断言）；`npx tauri build` 成功（DMG SHA-256 `944b34f788466199ff00eb8355a8581bc25f6b980d63ab4dc1608100b9c28710`），`hdiutil verify` VALID。
 
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 

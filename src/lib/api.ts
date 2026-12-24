@@ -301,3 +301,10 @@ export function onRescanRequested(handler: () => void): () => void {
     unlisten = null;
   };
 }
+
+/** 调整透明磨砂壁纸的原生桌面清晰度（0–100，仅 macOS Tauri）。 */
+export async function setFrostedClarity(clarity: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('set_frosted_clarity', { clarity });
+  }
+}

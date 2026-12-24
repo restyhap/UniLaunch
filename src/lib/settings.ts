@@ -170,6 +170,15 @@ export function mergeSettings(raw: unknown): Settings {
   if (typeof source.backgroundBlur === 'number' && Number.isFinite(source.backgroundBlur)) {
     settings.backgroundBlur = Math.min(36, Math.max(0, Math.round(source.backgroundBlur)));
   }
+  if (typeof source.frostAuto === 'boolean') {
+    settings.frostAuto = source.frostAuto;
+  }
+  if (typeof source.frostOpacity === 'number' && Number.isFinite(source.frostOpacity)) {
+    settings.frostOpacity = Math.min(100, Math.max(0, Math.round(source.frostOpacity)));
+  }
+  if (typeof source.frostClarity === 'number' && Number.isFinite(source.frostClarity)) {
+    settings.frostClarity = Math.min(100, Math.max(0, Math.round(source.frostClarity)));
+  }
   if (typeof source.showLabels === 'boolean') {
     settings.showLabels = source.showLabels;
   }

@@ -12,6 +12,7 @@ import {
 import { formatHotkey, modifierKeyLabel, platformLabel } from '../lib/format';
 import { LANGUAGE_OPTIONS } from '../lib/i18nCore';
 import { displayName } from '../lib/catalog';
+import { effectiveFrostValues } from '../lib/frost';
 import { useI18n } from '../lib/i18n';
 import {
   ICON_PX,
@@ -264,6 +265,9 @@ export function SettingsDrawer({
   const rangeStyle: RangeStyle = {
     '--range-fill': `${Math.round((settings.backgroundBlur / 36) * 100)}%`,
   };
+  const frostValues = effectiveFrostValues(settings);
+  const frostOpacityStyle: RangeStyle = { '--range-fill': `${frostValues.opacity}%` };
+  const frostClarityStyle: RangeStyle = { '--range-fill': `${frostValues.clarity}%` };
 
   return (
     <div className="drawer-layer">
@@ -361,6 +365,98 @@ export function SettingsDrawer({
                 })}
               </div>
             </div>
+
+            {settings.wallpaper === 'frosted' ? (
+              <div className="frost-panel">
+                <div className="frost-panel-head">
+                  <span className="frost-panel-title">{t('frostTitle')}</span>
+                  <span className="setting-hint">
+                    {settings.frostAuto
+                      ? t('frostAutoValues', {
+                          opacity: frostValues.opacity,
+                          clarity: frostValues.clarity,
+                        })
+                      : t('frostTitle')}
+                  </span>
+                </div>
+                <div className="setting-item is-inline">
+                  <div className="setting-meta">
+                    <span className="setting-name">{t('frostAuto')}</span>
+                    <span className="setting-hint">{t('frostAutoHint')}</span>
+                  </div>
+                  <Switch
+                    label={t('frostAuto')}
+                    checked={settings.frostAuto}
+                    onChange={(next) =>
+                      onChange((previous) => ({
+                        ...previous,
+                        frostAuto: next,
+                        ...(next
+                          ? {}
+                          : {
+                              frostOpacity: frostValues.opacity,
+                              frostClarity: frostValues.clarity,
+                            }),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="setting-item">
+                  <div className="setting-meta">
+                    <span className="setting-name">{t('frostOpacity')}</span>
+                    <span className="setting-hint">{t('frostOpacityHint')}</span>
+                  </div>
+                  <div className="range-row">
+                    <input
+                      type="range"
+                      className="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={frostValues.opacity}
+                      disabled={settings.frostAuto}
+                      style={frostOpacityStyle}
+                      aria-label={t('frostOpacity')}
+                      onChange={(event) =>
+                        onChange((previous) => ({
+                          ...previous,
+                          frostAuto: false,
+                          frostOpacity: Number(event.target.value),
+                        }))
+                      }
+                    />
+                    <span className="range-value">{frostValues.opacity}%</span>
+                  </div>
+                </div>
+                <div className="setting-item">
+                  <div className="setting-meta">
+                    <span className="setting-name">{t('frostClarity')}</span>
+                    <span className="setting-hint">{t('frostClarityHint')}</span>
+                  </div>
+                  <div className="range-row">
+                    <input
+                      type="range"
+                      className="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={frostValues.clarity}
+                      disabled={settings.frostAuto}
+                      style={frostClarityStyle}
+                      aria-label={t('frostClarity')}
+                      onChange={(event) =>
+                        onChange((previous) => ({
+                          ...previous,
+                          frostAuto: false,
+                          frostClarity: Number(event.target.value),
+                        }))
+                      }
+                    />
+                    <span className="range-value">{frostValues.clarity}%</span>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="setting-item">
               <div className="setting-meta">

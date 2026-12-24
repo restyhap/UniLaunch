@@ -44,6 +44,7 @@ import {
   revealApp,
   savePersistedState,
   setGestureEnabled,
+  setFrostedClarity,
   setGlobalHotkey,
   takeoverSystemGestures,
   trashApp,
@@ -55,6 +56,7 @@ import type { MessageKey } from './lib/i18nCore';
 import type { CatalogView, ShelfItem } from './lib/catalog';
 import { DEFAULT_SETTINGS } from './lib/defaults';
 import { formatHotkey, modifierKeyLabel } from './lib/format';
+import { effectiveFrostValues } from './lib/frost';
 import { computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
@@ -181,6 +183,10 @@ export default function App() {
   const t = useMemo(
     () => (key: MessageKey, vars?: Record<string, string | number>) => translate(settings.language, key, vars),
     [settings.language],
+  );
+  const frostValues = useMemo(
+    () => effectiveFrostValues(settings),
+    [settings.backgroundBlur, settings.frostAuto, settings.frostOpacity, settings.frostClarity],
   );
   const [hydrated, setHydrated] = useState(false);
   const [apps, setApps] = useState<AppEntry[] | null>(null);
@@ -402,6 +408,16 @@ export default function App() {
       }
     };
   }, []);
+
+  // 透明磨砂壁纸：把桌面清晰度同步到原生 NSVisualEffectView。
+  useEffect(() => {
+    if (settings.wallpaper !== 'frosted' || !isTauriRuntime()) {
+      return;
+    }
+    void setFrostedClarity(frostValues.clarity).catch((error: unknown) => {
+      console.warn('调整透明磨砂清晰度失败', error);
+    });
+  }, [settings.wallpaper, frostValues.clarity]);
 
   // macOS 触控板手势：启动后读取一次状态；未授权时提醒一次（不主动弹系统授权框）。
   useEffect(() => {
@@ -2091,10 +2107,16 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // 渲染
   // ---------------------------------------------------------------------------
+  const frostedWallpaper = settings.wallpaper === 'frosted';
   const appStyle: CssVars = {
     '--wall-blur': `${settings.backgroundBlur}px`,
-    // 磨砂玻璃覆盖层强度跟随背景磨砂滑块：0px 完全关闭，默认 16px 约 89%。
-    '--wall-frost': `${Math.min(1, Math.max(0, settings.backgroundBlur / 18)).toFixed(3)}`,
+    // 透明磨砂使用独立参数：雾面浓度 0–100，深色暗角随桌面清晰度降低而减轻。
+    '--wall-frost': frostedWallpaper
+      ? (frostValues.opacity / 100).toFixed(3)
+      : `${Math.min(1, Math.max(0, settings.backgroundBlur / 18)).toFixed(3)}`,
+    '--wall-shade': frostedWallpaper
+      ? (0.35 + (1 - frostValues.clarity / 100) * 0.35).toFixed(3)
+      : '1',
     '--side-pad': `${layout.sidePad}px`,
   };
   const modifier = modifierKeyLabel(platform);

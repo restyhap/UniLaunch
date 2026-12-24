@@ -50,6 +50,8 @@ export type MessageKey =
   | 'wallpaper' | 'wallpaperHint' | 'wp.aurora' | 'wp.dawn' | 'wp.dusk' | 'wp.frosted'
   | 'blur' | 'blurHint' | 'blurAria' | 'iconSize' | 'iconSizeHint'
   | 'icon.sm' | 'icon.md' | 'icon.lg' | 'showLabels' | 'showLabelsHint' | 'language' | 'languageHint'
+  | 'frostTitle' | 'frostAuto' | 'frostAutoHint' | 'frostOpacity' | 'frostOpacityHint'
+  | 'frostClarity' | 'frostClarityHint' | 'frostAutoValues'
   | 'settings.layout' | 'columns' | 'columnsHint' | 'columnsDecrease' | 'columnsIncrease'
   | 'columnsAuto' | 'columnsValue' | 'stepperHint' | 'restoreAuto'
   | 'rows' | 'rowsHint' | 'rowsDecrease' | 'rowsIncrease' | 'rowsAuto' | 'rowsValue'
@@ -136,6 +138,9 @@ const en: Record<MessageKey, string> = {
   'icon.sm': 'Small', 'icon.md': 'Medium', 'icon.lg': 'Large',
   'showLabels': 'Show app names', 'showLabelsHint': 'When off, only icons show; hover still reveals names',
   'language': 'Language', 'languageHint': 'Changes all interface and settings text immediately',
+  'frostTitle': 'Clear Frost tuning', 'frostAuto': 'Auto tune', 'frostAutoHint': 'Balance frost haze and desktop clarity automatically from background blur and theme',
+  'frostOpacity': 'Frost opacity', 'frostOpacityHint': 'Lower shows more of the desktop behind', 'frostClarity': 'Desktop clarity', 'frostClarityHint': 'Higher shows sharper outlines of windows/files behind',
+  'frostAutoValues': 'Auto values: frost opacity {opacity}% · clarity {clarity}%',
   'settings.layout': 'Layout', 'columns': 'Apps per row',
   'columnsHint': 'Automatic ({cols}) by default; set {min}–{max}. Above 8, icons shrink automatically to fit.',
   'columnsDecrease': 'Decrease apps per row', 'columnsIncrease': 'Increase apps per row',
@@ -320,6 +325,7 @@ const de: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Wenn aus, nur Symbole; Namen erscheinen beim Überfahren',
   'language': 'Sprache',
   'languageHint': 'Ändert Oberfläche und Einstellungen sofort',
+  'frostTitle': 'Klarfrost', 'frostAuto': 'Automatisch', 'frostAutoHint': 'Passt Nebel und Desktop-Klarheit automatisch an.', 'frostOpacity': 'Froststärke', 'frostOpacityHint': 'Niedriger zeigt mehr vom Desktop.', 'frostClarity': 'Desktop-Klarheit', 'frostClarityHint': 'Höher zeigt schärfere Konturen dahinter.', 'frostAutoValues': 'Auto: Stärke {opacity}% · Klarheit {clarity}%',
   'settings.layout': 'Layout',
   'columns': 'Apps pro Zeile',
   'columnsHint': 'Standard automatisch ({cols}); einstellbar {min}–{max}. Über 8 werden Symbole automatisch verkleinert.',
@@ -531,6 +537,7 @@ const fr: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Désactivé : icônes seules ; survolez pour voir le nom',
   'language': 'Langue',
   'languageHint': 'Modifie immédiatement l’interface et les réglages',
+  'frostTitle': 'Réglage du givre', 'frostAuto': 'Auto', 'frostAutoHint': 'Équilibre brume et clarté du bureau automatiquement.', 'frostOpacity': 'Opacité du givre', 'frostOpacityHint': 'Plus bas affiche davantage le bureau.', 'frostClarity': 'Clarté du bureau', 'frostClarityHint': 'Plus haut rend les contours plus nets.', 'frostAutoValues': 'Auto : opacité {opacity}% · clarté {clarity}%',
   'settings.layout': 'Disposition',
   'columns': 'Apps par ligne',
   'columnsHint': 'Automatique ({cols}) par défaut ; réglez {min}–{max}. Au-delà de 8, les icônes réduisent automatiquement.',
@@ -742,6 +749,7 @@ const es: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Desactivado: solo iconos; al pasar el ratón se ven los nombres',
   'language': 'Idioma',
   'languageHint': 'Cambia la interfaz y los ajustes al instante',
+  'frostTitle': 'Ajuste de escarcha', 'frostAuto': 'Ajuste automático', 'frostAutoHint': 'Equilibra niebla y claridad del escritorio automáticamente.', 'frostOpacity': 'Opacidad de escarcha', 'frostOpacityHint': 'Más bajo muestra más del escritorio.', 'frostClarity': 'Claridad del escritorio', 'frostClarityHint': 'Más alto muestra contornos más nítidos.', 'frostAutoValues': 'Auto: opacidad {opacity}% · claridad {clarity}%',
   'settings.layout': 'Diseño',
   'columns': 'Apps por fila',
   'columnsHint': 'Automático ({cols}) por defecto; ajusta {min}–{max}. Con más de 8, los iconos se reducen automáticamente.',
@@ -953,6 +961,7 @@ const it: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Disattivato: solo icone; passando il mouse si vede il nome',
   'language': 'Lingua',
   'languageHint': 'Cambia subito interfaccia e impostazioni',
+  'frostTitle': 'Regolazione gelo', 'frostAuto': 'Regolazione auto', 'frostAutoHint': 'Bilancia automaticamente foschia e nitidezza del desktop.', 'frostOpacity': 'Opacità gelo', 'frostOpacityHint': 'Più basso mostra di più il desktop.', 'frostClarity': 'Nitidezza desktop', 'frostClarityHint': 'Più alto mostra contorni più nitidi.', 'frostAutoValues': 'Auto: opacità {opacity}% · nitidezza {clarity}%',
   'settings.layout': 'Layout',
   'columns': 'App per riga',
   'columnsHint': 'Automatico ({cols}) per impostazione predefinita; imposta {min}–{max}. Oltre 8 le icone si riducono automaticamente.',
@@ -1164,6 +1173,7 @@ const ko: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': '끄면 아이콘만 표시; 마우스를 올리면 이름이 보입니다',
   'language': '언어',
   'languageHint': '선택하면 인터페이스와 설정이 즉시 바뀝니다',
+  'frostTitle': '투명 프로스트 조정', 'frostAuto': '자동 조절', 'frostAutoHint': '배경 흐림과 테마에 맞춰 안개와 데스크톱 선명도를 자동 조절합니다.', 'frostOpacity': '프로스트 농도', 'frostOpacityHint': '낮을수록 뒤의 데스크톱이 더 보입니다.', 'frostClarity': '데스크톱 선명도', 'frostClarityHint': '높을수록 뒤 창/파일 윤곽이 선명해집니다.', 'frostAutoValues': '자동 값: 농도 {opacity}% · 선명도 {clarity}%',
   'settings.layout': '배치',
   'columns': '행당 앱 수',
   'columnsHint': '기본 자동({cols}); {min}–{max} 설정 가능. 8개를 넘으면 아이콘이 자동으로 작아집니다.',
@@ -1375,6 +1385,7 @@ const ru: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Если выкл., только значки; названия при наведении',
   'language': 'Язык',
   'languageHint': 'Интерфейс и настройки меняются сразу',
+  'frostTitle': 'Настройка инея', 'frostAuto': 'Автонастройка', 'frostAutoHint': 'Балансирует дымку и четкость рабочего стола автоматически.', 'frostOpacity': 'Плотность инея', 'frostOpacityHint': 'Ниже — больше видно рабочий стол.', 'frostClarity': 'Четкость рабочего стола', 'frostClarityHint': 'Выше — контуры окон и файлов четче.', 'frostAutoValues': 'Авто: плотность {opacity}% · четкость {clarity}%',
   'settings.layout': 'Компоновка',
   'columns': 'Приложений в строке',
   'columnsHint': 'По умолчанию авто ({cols}); задайте {min}–{max}. Свыше 8 значки автоматически уменьшаются.',
@@ -1586,6 +1597,7 @@ const ptBR: Partial<Record<MessageKey, string>> = {
   'showLabelsHint': 'Desligado: somente ícones; passe o mouse para ver os nomes',
   'language': 'Idioma',
   'languageHint': 'Altera a interface e os ajustes imediatamente',
+  'frostTitle': 'Ajuste do vidro fosco', 'frostAuto': 'Ajuste automático', 'frostAutoHint': 'Equilibra névoa e nitidez do desktop automaticamente.', 'frostOpacity': 'Opacidade do fosco', 'frostOpacityHint': 'Mais baixo mostra mais do desktop.', 'frostClarity': 'Nitidez do desktop', 'frostClarityHint': 'Mais alto mostra contornos mais nítidos.', 'frostAutoValues': 'Auto: opacidade {opacity}% · nitidez {clarity}%',
   'settings.layout': 'Layout',
   'columns': 'Apps por linha',
   'columnsHint': 'Automático ({cols}) por padrão; ajuste {min}–{max}. Acima de 8, os ícones diminuem automaticamente.',
@@ -1744,6 +1756,9 @@ const zhCN: Record<MessageKey, string> = {
   'icon.sm': '小', 'icon.md': '中', 'icon.lg': '大',
   'showLabels': '显示应用名称', 'showLabelsHint': '关闭后只显示图标，悬停仍可查看名称',
   'language': '界面语言', 'languageHint': '选择后界面与设置内容立即切换',
+  'frostTitle': '透明磨砂参数', 'frostAuto': '自动调节', 'frostAutoHint': '根据背景磨砂强度与深浅主题自动平衡雾面与桌面清晰度',
+  'frostOpacity': '磨砂浓度', 'frostOpacityHint': '数值越低，越能看清背后的桌面与窗口轮廓', 'frostClarity': '桌面清晰度', 'frostClarityHint': '数值越高，背后的窗口与文件轮廓越清晰',
+  'frostAutoValues': '自动参数：磨砂浓度 {opacity}% · 清晰度 {clarity}%',
   'settings.layout': '布局', 'columns': '每行应用数',
   'columnsHint': '默认自动（当前 {cols} 个）；可手动设为 {min}–{max} 个，超过默认的 8 个时图标会自动缩小以适配窗口。',
   'columnsDecrease': '减少每行应用数', 'columnsIncrease': '增加每行应用数',
