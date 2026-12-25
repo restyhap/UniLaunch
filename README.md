@@ -5,10 +5,10 @@
 
 | | |
 |---|---|
-| **当前版本** | 0.3.12 |
+| **当前版本** | 0.3.13 |
 | **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听、运行期间自动屏蔽系统默认手势、退出自动恢复） |
 | **代码支持平台** | macOS / Windows / Linux（后两者已实现扫描/启动逻辑，尚未在真机编译验证，见「跨平台支持与限制」） |
-| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.12_aarch64.dmg` |
+| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.13_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
 > LaunchOS 原生体验对照、逐项优缺点与改进路线见 [`LAUNCHOS-COMPARISON.md`](./LAUNCHOS-COMPARISON.md)。
@@ -27,7 +27,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 ### 1.2 与 LaunchOS 的能力对照
 
-| 能力 | LaunchOS（原型） | UniLaunch 0.3.12 |
+| 能力 | LaunchOS（原型） | UniLaunch 0.3.13 |
 |---|---|---|
 | 全屏应用网格 + 毛玻璃壁纸 | 有 | 有（4 套壁纸含透明磨砂 / 磨砂强度可调 / 深浅主题） |
 | 顶部搜索 | 有 | 有；支持重命名、去重音、结果按前缀 > 词首 > 包含排序，命中文件夹内应用并显示来源角标 |
@@ -96,7 +96,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
   - 关于：版本、运行平台、配置目录、快捷键速查、退出按钮、隐私声明。
 - **全局四指手势（macOS）**：
   - Rust/C 桥接层（`src-tauri/src/gesture/`）通过 `dlopen` 使用私有 `MultitouchSupport.framework`，在应用后台/窗口隐藏时也持续接收触控板原始触点；仅统计落下的手指（`making` / `touching`），不拦截、不修改系统手势。
-  - 纯 Rust 状态机识别（0.3.0 调优）：恰好 4 指，平均两两距离（6 对）以跟踪期间动态极值为基准，收缩到 ≤ 80% → `PinchIn`、张开到 ≥ 125% → `PinchOut`；最短 12ms / 窗口 1.2s / 触发后 100ms 冷却 / 60ms 内单帧手指数抖动容忍 / 每次触发后只接受反向手势；明确抬指立即复位。平移、旋转、15% 轻微抖动、慢速漂移、2/3/5 指均不会触发；延迟捏合与回弹后再次捏合更易命中。
+  - 纯 Rust 状态机识别（0.3.13 灵敏度调优）：恰好 4 指，平均两两距离（6 对）以跟踪期间动态极值为基准，收缩到 ≤ 86%（约 14% 收缩）→ `PinchIn`、张开到 ≥ 125% → `PinchOut`；最短 12ms / 窗口 1.2s / 触发后 100ms 冷却 / 80ms 内单帧手指数抖动容忍 / 每次触发后只接受反向手势；明确抬指立即复位；超过 1.2s 时若已明显收缩（低于基准 6% 以上）保留进度，仅轻微漂移才重设基准。平移、旋转、10% 轻微抖动、慢速漂移、2/3/5 指均不会触发；延迟捏合、较慢捏合与回弹后再次捏合更易命中。
   - 动画（0.3.0）：分页改为整页横向轨道 `.pages-track`（宽度 100%，`translate3d(-page*100%, 0, 0)`，320ms `cubic-bezier(0.22,1,0.36,1)`），翻页时所有页面随轨道整体横滑，页内应用不再单独播入场动画；初始挂载与文件夹网格整体 `grid-enter` 280ms 同步入场；悬停图标 220ms 柔和回弹放大 `translateY(-5px) scale(1.075)`，离场 180ms ease-out，按压 110ms；仅在 `(hover: hover) and (pointer: fine)` 启用，`prefers-reduced-motion` 下自动降级。滚轮切页阈值 36、节流 240ms。
   - 布局、拖拽分组与删除（0.3.0）：应用不足一页时网格顶部对齐（不再垂直居中），按行从上到下排列；初始默认所有应用平铺（`grouping: flat`，v1 旧默认 classic 自动迁移为 flat）。直接拖动应用图标：拖到另一个应用左/右 30% 显示竖线并调整排序；拖到应用中央显示「新建文件夹」吸附提示，松手弹出命名弹窗（按类别预填默认名称，如「效率办公」/「开发工具」/「开发工具合集」）；拖到已有自定义文件夹显示「添加到文件夹」并把应用加入。自定义文件夹保存在 `settings.customFolders`，仅影响 UniLaunch 内显示，不移动应用、不修改系统布局；删除应用时同步从文件夹成员移除并清理空文件夹。 点击文件夹改为居中玻璃弹窗（不再切换整页视图）；弹窗内应用可拖动调整顺序，拖出卡片外松手即移出文件夹，并按默认排序（系统优先 + 名称）插回原本位置（同时保留其它成员/文件夹的顺序 token，兼容旧版已展平顺序）；移空后自动清理文件夹。右键删除应用仍调用原生 `NSFileManager.trashItemAtURL` 移到废纸篓（Windows/Linux 用回收站/XDG trash），系统应用禁用并拒绝删除。
   - 0.3.0 优化：首行应用/文件夹悬停上浮不再被裁切（分页容器仅水平裁剪，顶部放宽 32px）；首屏只挂载当前页，其余页面在 `requestIdleCallback` 空闲时以 `startTransition` 低优先级预挂载（翻页目标页同步挂载），同时移除分页网格入场动画与逐图标常驻 `will-change`，`.app` 用 `overflow: clip` 防止聚焦/拖拽触发隐藏横向滚动；顶栏移除“整理布局/笔”和手动刷新按钮，界面不再有 × 隐藏（隐藏统一走右键），应用列表在启动时强制刷新并在窗口每次获得焦点时静默即时刷新；横向触控板翻页接入只读 `NSEvent` 相位桥：以手指按下/抬起作为一轮手势边界，一轮最多翻一页，长划动/持续加速也不会跳到第三页，第二次按下才开始下一轮（惯性期间也可立即响应），鼠标/浏览器继续走波形 fallback；Dock/Sidebar 点击图标可切换显示/隐藏（`RunEvent::Reopen`），macOS 窗口层级 25 铺满整屏到 Sidebar 底栏上沿，菜单栏不再露出；三页翻页支持点击分页点、PageUp/PageDown 与连续横向滑动（滚动惯性衰减后可识别下一次加速手势）。空白点击改为 pointerdown 立即触发退场，后端用 NSAnimationContext + NSWindow.animator 做 0.10s 整窗淡出、0.18s 淡入，前端顶栏/网格/底栏同步轻微位移缩放；拖拽增加跟随指针的独立浮层、Esc 取消、中央合并 190ms 停留 + 84% 滞回带、拖动期间 Toast 穿透、文件夹拖出 24px 边缘滞回与只剩 ≤1 成员自动解散（恢复剩余成员为普通应用）；拖拽浮层改为 Portal 到 body 并按源图标抓取偏移定位，修复因落在我方 .pages-track 变换包含块内而整体下移 84px 的问题；新增完整 i18n 上下文（9 种语言：简体中文、English、Deutsch、Français、Español、Italiano、한국어、Русский、Português，无日文），设置中可切换且主界面/设置/对话框/Toast/文件夹默认名即时重渲染并持久化；应用名称也接入 i18n（系统与第三方尽量中文/本地化名）：macOS 扫描 app bundle 的 `InfoPlist.loctable` 与 `.lproj/InfoPlist.strings` 返回 9 语言本地化名称（如 Activity Monitor→活动监视器、Calculator→计算器/Rechner），多个应用本地化后同名时自动消歧（WeChat→微信，WeChat SIP Export→微信 SIP，wechatwebdevtools→微信开发者工具），保留自定义重命名优先，搜索同时匹配本地化名与原名；新增 ⌘/Ctrl 点击多选、数量徽标批量拖动/批量合并应用；拖拽靠近左右边缘 420ms 自动翻页并支持跨页落点；文件夹弹窗用 Web Animations FLIP 从源图标矩形放大展开、关闭收回源位置。
@@ -250,7 +250,7 @@ macOS 产物：
 
 ```text
 src-tauri/target/release/bundle/macos/UniLaunch.app
-src-tauri/target/release/bundle/dmg/UniLaunch_0.3.12_aarch64.dmg
+src-tauri/target/release/bundle/dmg/UniLaunch_0.3.13_aarch64.dmg
 ```
 
 > 安装包是**本机 arm64 构建 + ad-hoc 签名**，未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
@@ -294,8 +294,8 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复/磨砂背景渐层与霜纹/文件夹内部排序不重播展开动画/壁纸移除石墨并支持透明磨砂，共 109 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 109/109 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 41 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项、macOS 应用本地化名称与第三方默认名保护 3 项 | 42/42 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
-| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.12_aarch64.dmg` 2.90 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `dfe1d78d7fe8d947742f0a42e682b8f1637b85a60d882e7d3d240cfff6dd57b2` |
+| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.26 MiB，`UniLaunch_0.3.13_aarch64.dmg` 3.00 MiB |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `26cfb03952fe18eacfde1506acfce8d903582a907cd276bfbc2f5351d7b77cbe` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 
@@ -328,11 +328,11 @@ E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启�
 - **Windows、Linux 未真机编译/运行**：代码路径已实现（开始菜单 `.lnk` 扫描与 `cmd /C start` 启动；`.desktop` 解析、图标查找、`Exec` spawn 与 `gtk-launch` 回退），但本次环境只有 macOS，跨平台构建与运行仍属未验证项。
 - **Windows 没有真实应用图标**：当前回退为渐变色字母块（后续可接入 Shell/ICO 提取）。
 - **托盘菜单动作、macOS 应用菜单**：托盘与菜单代码已通过编译并随应用启动注册，但菜单项的点击（打开、重新扫描、退出）未做逐项自动化验证；重新扫描事件链路由前端监听函数保证，未有实测证据。
-- **DMG 挂载后的拖拽布局**：`hdiutil verify` 通过，但本次未挂载 DMG 逐项检查 `Applications` 快捷方式与坐标（尝试挂载时被工具权限拦截，未绕过）。Tauri 默认 DMG 模板包含 `Applications` 链接。
+- **DMG 安装与拖拽**：DMG 内含 `Applications -> /Applications` 链接与自定义安装背景，坐标 180/480、窗口 660×400；已实测挂载后图标/Applications 位置正常。Finder 无法覆盖正在运行的 `.app`（会提示「项目正在使用中」）；macOS 版新增安装镜像监听：运行中挂载新的 UniLaunch 安装镜像会自动退出（并恢复系统手势），再次拖入 Applications 可正常替换。应用启动前已挂载的镜像、或直接从镜像内启动时不会自动退出；旧版本升级首次仍需先从菜单栏退出 UniLaunch。
 - **应用图标提取依赖 macOS 自带命令**（`sips` / `osascript` JXA）；若系统策略禁用 JXA 或缓存目录不可写，对应应用回退为字母块，不影响启动。
 - **无 Launchpad 系统数据库导入、无系统 Dock 集成、无自动更新、无签名公证**；发布到其他 Mac 需处理 Gatekeeper。
 - 全局热键 `Option+Space` 在部分输入法/键盘布局下可能被占用，此时设置中会提示未注册并可切换预设；macOS 上未使用 F4 等需要额外系统权限的能力。
-- **触控板手势的未验证项**：物理四指收缩手势是否只唤起 UniLaunch、不再出现第二个启动台，仍需用户亲手验收（原始 `MultitouchSupport` 触点无法用脚本合成）；0.3.0 已实测偏好 0/0、Dock 门控 0、内核映射属性写入成功与退出自动恢复 2/2。若仍看到第二个启动台，请排查 LaunchOS 或其他手势工具（本机 LaunchOS 在运行，其 `TrackpadGesture=0` 为关闭）。**四指张开隐藏按要求暂未启用**。仅使用内置触控板（1 个设备）验证原始帧链路，外接 Magic Trackpad、睡眠唤醒自动重启、全屏/多桌面空间切换未实测；阈值（收缩 ≤72% / 窗口 700ms）为初始值，需按真实手感微调。
+- **触控板手势的未验证项**：物理四指收缩手势是否只唤起 UniLaunch、不再出现第二个启动台，仍需用户亲手验收（原始 `MultitouchSupport` 触点无法用脚本合成）；0.3.0 已实测偏好 0/0、Dock 门控 0、内核映射属性写入成功与退出自动恢复 2/2。若仍看到第二个启动台，请排查 LaunchOS 或其他手势工具（本机 LaunchOS 在运行，其 `TrackpadGesture=0` 为关闭）。**四指张开隐藏按要求暂未启用**。仅使用内置触控板（1 个设备）验证原始帧链路，外接 Magic Trackpad、睡眠唤醒自动重启、全屏/多桌面空间切换未实测；当前阈值为收缩 ≤86%（约 14% 收缩即触发）、最短 12ms、窗口 1.2s（已开始收缩时保留进度）、触发后 100ms 冷却、80ms 内单帧手指数抖动容忍；仍需按真实手感微调。
 - **系统默认手势自动接管**：四指手势开启期间应用会自动写入两个触控板偏好域与 Dock 偏好、调用私有 `NXOpenEventStatus` 写入内核手势属性并重启 Dock（`killall Dock`），生成快照 `gesture_system_backup.json`；正常退出（`RunEvent::Exit`）、关闭手势开关或点击「恢复系统默认」会按快照还原。强制结束进程（`kill -9`）或崩溃不会触发退出钩子，备份保留、系统手势维持关闭；下次正常启动并退出或手动恢复可还原。若接管期间卸载应用并删除备份/配置，系统默认四指手势会保持关闭，需要到「系统设置 → 触控板 → 更多手势」手动重新开启。
 - **空白点击隐藏**：已在 E2E 验证点击空白会调用隐藏窗口、点击图块不会；真实 Tauri 窗口中的点击空白隐藏未由人工再次验收（`hide_window` 路径此前已用于启动应用后自动隐藏）。点击顶栏空白或底栏空白不触发隐藏，仅主体内容区空白与滚动区域空白触发。
 - **应用必须保持运行**：四指手势依赖 UniLaunch 常驻（窗口隐藏到托盘仍有效）；退出应用或重启电脑后需重新打开 UniLaunch 才能响应手势。本版本未包含登录时自动启动。正常退出时会自动恢复系统默认四指手势（0.3.0 已实测）；强制结束进程不会触发恢复。

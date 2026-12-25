@@ -312,6 +312,9 @@ async function main() {
         cursor: tile ? getComputedStyle(tile).cursor : null,
         outlineStyle: style.outlineStyle,
         outlineWidth: style.outlineWidth,
+        outlineOffset: style.outlineOffset,
+        boxShadow: style.boxShadow,
+        iconSize: style.getPropertyValue('--icon-size').trim(),
       };
     });
     ok(
@@ -321,6 +324,16 @@ async function main() {
         hoverMotion.outlineStyle === 'solid' &&
         hoverMotion.outlineWidth === '2px',
       `悬停应快速放大、显示跟随悬停的焦点环且仅显示普通箭头（${JSON.stringify(hoverMotion)}）`,
+    );
+    const appIconSize = Number.parseFloat(hoverMotion.iconSize);
+    const appRingOffset = Number.parseFloat(hoverMotion.outlineOffset);
+    ok(
+      Number.isFinite(appIconSize) &&
+        appIconSize > 0 &&
+        Number.isFinite(appRingOffset) &&
+        Math.abs(appRingOffset - Math.round(5 - appIconSize / 12)) <= 0.5 &&
+        hoverMotion.boxShadow.includes('inset'),
+      `应用焦点环应按可见图标尺寸内缩（icon=${appIconSize}, offset=${hoverMotion.outlineOffset}, shadow=${hoverMotion.boxShadow}）`,
     );
     await page.locator('[data-tile-id="demo-notion"]').hover();
     await page.waitForTimeout(170);
@@ -545,6 +558,35 @@ async function main() {
       (await page.locator('[data-tile-id="demo-notion"]').count()) === 0 &&
         (await page.locator('[data-tile-id="demo-obsidian"]').count()) === 0,
       '创建文件夹后两个应用应从顶层平铺中收起',
+    );
+    const readFocusRing = async (tileLocator) => {
+      await tileLocator.hover();
+      await page.waitForTimeout(150);
+      return tileLocator.locator('.tile-icon-wrap').evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          iconSize: Number.parseFloat(style.getPropertyValue('--icon-size')),
+          outlineOffset: Number.parseFloat(style.outlineOffset),
+          outlineStyle: style.outlineStyle,
+        };
+      });
+    };
+    const firstAppOnPage = page.locator('.pages-slide.is-active .tile[data-kind="app"]').first();
+    const focusRingFit = {
+      folder: await readFocusRing(customFolderTile),
+      app: await readFocusRing(firstAppOnPage),
+    };
+    ok(
+      focusRingFit.folder.outlineStyle === 'solid' &&
+        focusRingFit.app.outlineStyle === 'solid' &&
+        Math.abs(focusRingFit.folder.outlineOffset - 5) < 0.05 &&
+        focusRingFit.app.outlineOffset < focusRingFit.folder.outlineOffset &&
+        Math.abs(
+          focusRingFit.folder.outlineOffset -
+            focusRingFit.app.outlineOffset -
+            focusRingFit.app.iconSize / 12,
+        ) <= 0.75,
+      `文件夹焦点环保持原尺寸，应用焦点环应适配缩小一圈（${JSON.stringify(focusRingFit)}）`,
     );
 
     // 拖第三个应用到已有自定义文件夹

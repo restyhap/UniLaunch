@@ -54,8 +54,9 @@ impl Default for PinchConfig {
     fn default() -> Self {
         Self {
             fingers: 4,
-            // 20% 收缩/张开即触发：自然捏合不必把四指压得很紧；缓慢漂移/抖动不会触发。
-            pinch_in_ratio: 0.80,
+            // 14% 收缩即触发：贴近系统 Launchpad 的轻捏手感，避免自然四指收缩需要压得很紧；
+            // 10% 以内的落指/悬停抖动仍不会触发。张开阈值保持 125%，暂不执行隐藏。
+            pinch_in_ratio: 0.86,
             pinch_out_ratio: 1.25,
             // 约 1 帧（125Hz）去抖，降低触发延迟。
             min_duration_secs: 0.012,
@@ -68,7 +69,10 @@ impl Default for PinchConfig {
 }
 
 /// 落指/抬指瞬间偶尔出现的单帧手指数抖动；短暂容忍，避免一次丢帧就清空已达成的收缩进度。
-const FINGER_COUNT_GRACE_SECS: f64 = 0.06;
+const FINGER_COUNT_GRACE_SECS: f64 = 0.08;
+
+/// 超过时间窗时，收缩不足 6% 视为停留/缓慢漂移并重置基准；已明显开始收缩则保留进度。
+const TIMEOUT_PROGRESS_RATIO: f32 = 0.94;
 
 #[derive(Debug, Clone, Copy)]
 enum Phase {
@@ -214,12 +218,22 @@ impl PinchDetector {
                 }
 
                 if elapsed > self.config.max_duration_secs {
-                    // 长时间没有达到阈值：以当前姿态重新起算，避免无限累积缓慢漂移。
-                    self.phase = Phase::Tracking {
-                        max_spread: spread,
-                        min_spread: spread,
-                        start_time: timestamp,
-                    };
+                    if spread >= max_spread * TIMEOUT_PROGRESS_RATIO {
+                        // 四指基本停在原位：以当前姿态重新起算，避免缓慢漂移无限累积。
+                        self.phase = Phase::Tracking {
+                            max_spread: spread,
+                            min_spread: spread,
+                            start_time: timestamp,
+                        };
+                    } else {
+                        // 已经明显收缩但还没到阈值（例如捏得比较慢）：保留基准与已完成进度，
+                        // 只刷新时间窗，避免在 1.2s 边界把用户捏到一半的动作清零。
+                        self.phase = Phase::Tracking {
+                            max_spread,
+                            min_spread,
+                            start_time: timestamp,
+                        };
+                    }
                 }
                 None
             }
@@ -333,17 +347,17 @@ mod tests {
         );
         // 同方向继续收缩不重复触发。
         assert_eq!(detector.on_frame(1.20, &ring(0.12, 0.5, 0.5)), None);
-        // 反向张开：基准固定在触发时的 0.20，需要 ≥ 0.276 才触发；
+        // 反向张开：基准固定在触发时的 0.20，需要 ≥ 0.25 才触发；
         // 回到 0.20 时比例 1.0 不触发。
         assert_eq!(detector.on_frame(1.30, &ring(0.20, 0.5, 0.5)), None);
         assert_eq!(
             detector.on_frame(1.38, &ring(0.30, 0.5, 0.5)),
             Some(GestureDirection::PinchOut)
         );
-        // 再次收缩：基准固定在 0.30，≤ 0.216 触发。
-        assert_eq!(detector.on_frame(1.46, &ring(0.25, 0.5, 0.5)), None);
+        // 再次收缩：基准固定在 0.30，≤ 0.258 触发；0.27 尚未达到 14%。
+        assert_eq!(detector.on_frame(1.46, &ring(0.27, 0.5, 0.5)), None);
         assert_eq!(
-            detector.on_frame(1.56, &ring(0.20, 0.5, 0.5)),
+            detector.on_frame(1.56, &ring(0.25, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -410,19 +424,19 @@ mod tests {
     fn small_jitter_does_not_fire() {
         let mut detector = PinchDetector::default();
         assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
-        // 只收缩 15%——低于 20% 阈值；稍后回到原位也未达到 25% 张开阈值。
-        assert_eq!(detector.on_frame(1.1, &ring(0.255, 0.5, 0.5)), None);
-        assert_eq!(detector.on_frame(1.2, &ring(0.245, 0.5, 0.5)), None);
+        // 只收缩约 10%——低于 14% 阈值；恢复原位也未达到 25% 张开阈值。
+        assert_eq!(detector.on_frame(1.1, &ring(0.27, 0.5, 0.5)), None);
+        assert_eq!(detector.on_frame(1.2, &ring(0.26, 0.5, 0.5)), None);
         assert_eq!(detector.on_frame(1.3, &ring(0.30, 0.5, 0.5)), None);
     }
 
     #[test]
-    fn twenty_percent_shrink_triggers_reliably() {
+    fn fourteen_percent_shrink_triggers_reliably() {
         let mut detector = PinchDetector::default();
         assert_eq!(detector.on_frame(1.0, &ring(0.30, 0.5, 0.5)), None);
-        // 自然捏合收缩约 20% 即触发（不必压到 28%）。
+        // 自然轻捏收缩约 14% 即触发，不必把四指压到 30% 以内。
         assert_eq!(
-            detector.on_frame(1.08, &ring(0.238, 0.5, 0.5)),
+            detector.on_frame(1.08, &ring(0.256, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -447,9 +461,9 @@ mod tests {
         assert_eq!(detector.on_frame(1.08, &ring(0.28, 0.5, 0.5)), None);
         // 一帧丢指（3 指）后立刻恢复 4 指：保留原基线，继续完成捏合。
         assert_eq!(detector.on_frame(1.10, &three_fingers), None);
-        assert_eq!(detector.on_frame(1.12, &ring(0.25, 0.5, 0.5)), None);
+        assert_eq!(detector.on_frame(1.12, &ring(0.262, 0.5, 0.5)), None);
         assert_eq!(
-            detector.on_frame(1.16, &ring(0.23, 0.5, 0.5)),
+            detector.on_frame(1.16, &ring(0.25, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -457,9 +471,9 @@ mod tests {
     #[test]
     fn slow_hold_does_not_fire_and_resets_baseline() {
         let mut detector = PinchDetector::default();
-        // 1.35s 内仅缓慢收缩 18%（高于 20% 触发线），超过 max_duration 时重置基准。
+        // 1.35s 内仅缓慢漂移约 10.7%（低于 14% 触发线），超过时间窗时重置基准。
         let radii = [
-            0.30, 0.294, 0.288, 0.282, 0.276, 0.27, 0.264, 0.258, 0.252, 0.246,
+            0.30, 0.2965, 0.293, 0.2895, 0.286, 0.2825, 0.279, 0.2755, 0.272, 0.268,
         ];
         for (index, radius) in radii.iter().enumerate() {
             let timestamp = 1.0 + index as f64 * 0.15;
@@ -468,6 +482,23 @@ mod tests {
         // 重置后新一轮快速捏合可正常触发。
         assert_eq!(
             detector.on_frame(2.45, &ring(0.19, 0.5, 0.5)),
+            Some(GestureDirection::PinchIn)
+        );
+    }
+
+    #[test]
+    fn slow_intentional_pinch_keeps_progress_past_window() {
+        let mut detector = PinchDetector::default();
+        // 每 150ms 收缩约 1.33%，超过 1.2s 时间窗后才达到 14%；不能在边界把进度清零。
+        let radii = [
+            0.300, 0.296, 0.292, 0.288, 0.284, 0.280, 0.276, 0.272, 0.268, 0.264, 0.260,
+        ];
+        for (index, radius) in radii.iter().enumerate() {
+            let timestamp = 1.0 + index as f64 * 0.15;
+            assert_eq!(detector.on_frame(timestamp, &ring(*radius, 0.5, 0.5)), None);
+        }
+        assert_eq!(
+            detector.on_frame(2.65, &ring(0.256, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
     }
@@ -527,7 +558,7 @@ mod tests {
             detector.on_frame(1.10, &ring(0.18, 0.5, 0.5)),
             Some(GestureDirection::PinchIn)
         );
-        // 冷却截止 = 1.10 + 0.12 = 1.22
+        // 冷却截止 = 1.10 + 0.10 = 1.20
         assert_eq!(detector.on_frame(1.15, &no_fingers()), None);
         // 1.20 处于冷却内：不建立基准，因此这次收缩不触发。
         assert_eq!(detector.on_frame(1.20, &ring(0.30, 0.5, 0.5)), None);

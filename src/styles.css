@@ -1116,6 +1116,9 @@ select:focus-visible {
 }
 
 .tile-icon-wrap {
+  /* 焦点框默认按文件夹整块尺寸绘制（外扩 5px 焦点环 + 7px 柔光）。 */
+  --tile-focus-offset: 5px;
+  --tile-focus-shadow: 0 0 0 7px rgba(255, 255, 255, 0.16);
   position: relative;
   display: block;
   width: var(--icon-size);
@@ -1124,6 +1127,16 @@ select:focus-visible {
   transform-origin: 50% 70%;
   /* 不给每个图标常驻 will-change（整页 50+ 图层会拖慢翻页合成），悬停时由 transform 触发合成。 */
   transition: transform var(--motion-hover-out) var(--ease-out);
+}
+
+/* 后端图标缓存把可见主体归一化为 160/192（每边内缩 1/12），应用视觉上比文件夹小一圈；
+   应用焦点框同步按 1/12 内缩，使白环与可见图标保持和文件夹一致的 5px 间距、整体小一圈。
+   透明留白区域用 inset 柔光补齐，外圈柔光按剩余宽度绘制。 */
+.tile[data-kind="app"] .tile-icon-wrap {
+  --tile-focus-offset: calc(5px - var(--icon-size) * 0.0833333);
+  --tile-focus-shadow:
+    inset 0 0 0 calc(var(--icon-size) * 0.0833333) rgba(255, 255, 255, 0.16),
+    0 0 0 calc(7px - var(--icon-size) * 0.0833333) rgba(255, 255, 255, 0.16);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1137,8 +1150,8 @@ select:focus-visible {
   /* 焦点环只跟随鼠标悬停（非键盘模式）；键盘模式下把焦点环留给键盘聚焦的图块，避免双高亮。 */
   .app:not(.is-keyboard-nav):not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap {
     outline: 2px solid rgba(255, 255, 255, 0.92);
-    outline-offset: 5px;
-    box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.16);
+    outline-offset: var(--tile-focus-offset);
+    box-shadow: var(--tile-focus-shadow);
   }
 }
 
@@ -1150,8 +1163,8 @@ select:focus-visible {
 /* 只有键盘导航时才给 DOM 焦点显示焦点环；鼠标点击/关闭文件夹后的程序化 focus 不再残留白环。 */
 .app.is-keyboard-nav .tile:focus-visible .tile-icon-wrap {
   outline: 2px solid rgba(255, 255, 255, 0.92);
-  outline-offset: 5px;
-  box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.16);
+  outline-offset: var(--tile-focus-offset);
+  box-shadow: var(--tile-focus-shadow);
 }
 
 .tile-label {

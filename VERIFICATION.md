@@ -271,6 +271,30 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`App` 监听 pointerdown/pointermove/wheel 切换到指针模式（移除 `.is-keyboard-nav`），监听 keydown 切换到键盘模式（添加 `.is-keyboard-nav`）。白色焦点环改为 `.app:not(.is-keyboard-nav):not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap`（鼠标悬停哪个图块就显示在哪个，移开即消失）；DOM 焦点环仅 `.app.is-keyboard-nav .tile:focus-visible .tile-icon-wrap` 显示，避免鼠标操作后残留和键盘模式双高亮；悬停放大与键盘导航原行为不变。
 - **验证**：typecheck 0；Vitest 78；Rust 43；E2E **124/124**（新增悬停焦点环 2px、鼠标移开焦点环消失、键盘方向键焦点环显示断言）；`npx tauri build` 成功；.app 通过 codesign；DMG `UniLaunch_0.3.12_aarch64.dmg`（3,092,809 bytes，SHA-256 `9777240881aa8861687f4b6afce6a271a28be8e8eb6317d9e65807fbbd606953`），`hdiutil verify` VALID；版本 **0.3.12**。
 
+### 4.2.28 四指收缩灵敏度调优（本地构建，未发布）
+
+- **排查**：手势 C 桥接 / 状态机自 0.2.4 后未改动；TCC 中 `kTCCServiceAccessibility|com.unilaunch.desktop` 为已允许且 csreq cdhash 与已安装 0.3.11 匹配，不是权限被重置或桥接停收帧。当前判定要求相对跟踪期最大指间距收缩 20%（`pinch_in_ratio=0.80`）才触发，且 1.2s 窗口到点会把已完成的收缩进度清零；自然轻捏（尤其落指较宽或较慢捏合）容易感觉卡阈值/不如系统 Launchpad 灵敏。
+- **修复**：`pinch_in_ratio` 0.80 → 0.86（约 14% 收缩即触发；10% 内抖动仍不触发）；超过 1.2s 时若已明显收缩（`spread < max_spread * 0.94`）保留基准与进度，仅轻微漂移才重设基准；单帧手指数抖动容忍 60ms → 80ms；张开阈值保持 1.25 且仍不执行隐藏。
+- **验证**：Rust 44/44（新增 14% 轻捏触发、10% 抖动不触发、慢速有意识捏合跨 1.2s 窗口保留进度等用例）；Vitest 78/78；E2E 124/124；typecheck 0；本地 `npx tauri build` 成功，`.app` 通过 codesign，DMG `UniLaunch_0.3.12_aarch64.dmg`（3,092,785 bytes，SHA-256 `33e3d8dee86a766b2838ee9c5dc10825c05bb58c2bd5341948d8665b35988a4e`）。物理四指手感仍需用户实测。
+
+### 4.2.29 应用焦点框按可见图标尺寸内缩（本地构建，未替换安装）
+
+- **问题**：文件夹图标铺满 `--icon-size` 方块，而应用图标缓存把可见主体归一化为 160/192（每边透明留白 1/12），视觉上应用比文件夹小一圈；此前白色焦点环都画在 `.tile-icon-wrap` 整块边界外 5px，因此应用焦点环与文件夹同尺寸、包住透明留白，看起来偏大。
+- **修复**：`styles.css` 为 `.tile-icon-wrap` 定义 `--tile-focus-offset` / `--tile-focus-shadow`；`.tile[data-kind="app"] .tile-icon-wrap` 按 `var(--icon-size) * 0.0833333` 内缩焦点环偏移与柔光范围，并用 `inset` 柔光补齐透明留白区域；文件夹保持 5px / 7px 原尺寸。悬停焦点环与键盘焦点环共用同一套变量；悬停放大仍整体缩放。
+- **验证**：typecheck 0；Vitest 78/78；Rust 44/44；E2E **126/126**（新增应用焦点环偏移 = 5 − iconSize/12、含 inset 柔光，以及文件夹 5px / 应用更小约 iconSize/6 的对比断言；E2E 中 Chrome 会把 `outline-offset` 取整到 CSS 像素，按整数像素断言）；本地 `npx tauri build` 成功，`.app` 通过 codesign，DMG `UniLaunch_0.3.12_aarch64.dmg`（3,092,823 bytes，SHA-256 `0dba9072f0aab337105030ef41903219dd9bd66e1b963e43b54df2cf7d1b05b5`），`hdiutil verify` VALID。按用户要求未替换 `/Applications/UniLaunch.app`、未提交/推送/发布，等待确认后再替换。
+
+### 4.2.30 DMG 无法拖拽替换的原因与修复（本地构建，已本地替换安装）
+
+- **现象与复现**：DMG 内 `Applications -> /Applications` 软链和图标布局正常（AppleScript 读到窗口 `{10, 60, 670, 460}`、应用 x=180、Applications x=480）；用 CUA 实际拖动时 Finder 弹「此位置已经存在名为 UniLaunch.app 的较新项目 / 替换」，点「替换」后报 **「无法完成此操作，因为项目“UniLaunch.app”正在使用中。」**，图标弹回。根因是 UniLaunch 为了托盘与四指手势常驻后台（窗口隐藏但进程仍占用 bundle），Finder 不能覆盖正在运行的 .app；并非 Applications 链接失效或 DMG 权限问题。
+- **修复 1（自动退出）**：新增仅 macOS 的 `installer_watch.rs`，setup 后每 300ms 扫描 `/Volumes` 中新增的含 `UniLaunch.app/Contents/MacOS/unilaunch` 的挂载镜像；发现运行期间新挂载的安装镜像即通过 `app.exit(0)` 正常退出（触发 `RunEvent::Exit` 恢复系统手势），让 Finder 可替换。启动时已挂载的镜像记入初始集合、不触发退出（避免拖入 Applications 后未推出 DMG 就启动被误退）；从 `/Volumes` 内直接启动时也不启用。2 项单测覆盖新挂载检测与初始镜像忽略。
+- **修复 2（安装指引）**：`tauri.conf.json` 的 `bundle.macOS.dmg` 增加自定义背景 `assets/dmg-background.png`（660×400，含「安装 UniLaunch / 将应用图标拖到右侧 Applications 文件夹」及「更新时如提示正在使用中请先从菜单栏退出旧版；新版挂载本镜像会自动退出」提示）并显式固定窗口 660×400、应用位置 180/170、Applications 位置 480/170。旧版本升级首次仍可照背景提示手动退出。
+- **验证**：Rust **46/46**（新增 2 项 installer_watch 单测）；typecheck 0；Vitest 78/78；E2E 126/126；本地 `npx tauri build` 成功，`.app` 通过 codesign；DMG 内 `.background/dmg-background.png` 660×400、`Applications -> /Applications`、`UniLaunch.app` 完整；实机挂载截图确认背景文字与图标完整可见。端到端实测：启动已安装新版（PID 60401）→ `open` 最终 DMG → 约 1 秒内应用自动退出（PID 消失）→ CUA 拖动 UniLaunch.app 到 Applications → 点替换后拷贝窗口完成关闭、无「正在使用中」错误；随后重新启动 `/Applications/UniLaunch.app` 成功。最终本地 DMG `UniLaunch_0.3.12_aarch64.dmg`（3,142,828 bytes，SHA-256 `a4db0cd789d360d133284e565cb37acc9424be89f7cb7105740225ff5e7ad999`），`hdiutil verify` VALID。未提交/推送/发布。
+
+### 4.2.31 0.3.13 发版验证
+
+- **范围**：0.3.13 汇总 0.3.12 悬停焦点环修复 + 0.3.13 应用焦点框内缩、四指灵敏度调优、DMG 拖拽替换修复（安装镜像监听自动退出、自定义背景与固定布局）。
+- **最终验证**：`npm run typecheck` 0 error；Vitest 78/78；Rust 46/46；E2E 126/126；`npx tauri build` 成功；`.app` 通过 `codesign --verify --deep --strict`；DMG `UniLaunch_0.3.13_aarch64.dmg`（3,143,107 bytes，SHA-256 `26cfb03952fe18eacfde1506acfce8d903582a907cd276bfbc2f5351d7b77cbe`）通过 `hdiutil verify`；挂载确认 `UniLaunch.app` 版本 0.3.13、`Applications -> /Applications` 与 660×400 `.background/dmg-background.png` 存在。实机端到端已验：0.3.12 运行中挂载 DMG 自动退出、恢复四指手势后拖入 Applications 替换成功并重启。发布目标：GitHub `restyhap/UniLaunch`、Gitee `restyhap/UniLaunch`，tag `v0.3.13`。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

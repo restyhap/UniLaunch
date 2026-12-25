@@ -1,6 +1,8 @@
 mod apps;
 mod gesture;
 #[cfg(target_os = "macos")]
+mod installer_watch;
+#[cfg(target_os = "macos")]
 mod wheel_phase;
 mod state;
 
@@ -898,6 +900,7 @@ pub fn run() {
                 let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
                 install_app_menu(&handle)?;
                 register_app_bundle();
+                installer_watch::watch_for_installer_image(handle.clone());
                 if let Some(window) = app.get_webview_window("main") {
                     apply_launcher_window(&window);
                     install_visual_effect(&window);
