@@ -253,6 +253,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`gesture/macos.rs::request_permission` 改为只查询 `ul_gesture_permission_status()`，不再调用 `AXIsProcessTrustedWithOptions`（移除 bridge 的 `ul_gesture_request_permission`）；启动 effect 不再自动触发 request。设置中「授权辅助功能」按钮检查状态后如未授权，直接调用已降层/后置的 `openGestureSettings()` 打开系统设置面板；Toast 改为“已打开系统设置…”；系统设置/触控板/授权入口统一 1300ms 防重入锁。验证后已终止残留的旧 `universalAccessAuthWarn` 提示进程（保留 System Settings 面板）。
 - **真机辅助验证**：检查窗口列表确认 `universalAccessAuthWarn` 窗口已消失，System Settings 的“设备控制和数据访问”面板保持打开；安装版 .app 完整签名校验通过、LaunchServices 图标 1024px 可读。验证：typecheck 0、Vitest 77、Rust 43、E2E 119、`npx tauri build` 成功；DMG `UniLaunch_0.3.9_aarch64.dmg`（3,093,011 bytes，SHA-256 `c2ad8f1a01cc7fc0405cd52af9679e843494c776801b5992a28c9e0756fdbad0`），`hdiutil verify` VALID；版本 **0.3.9**。
 
+### 4.2.25 修复搜索框聚焦时首次点击应用只聚焦（0.3.10）
+
+- **根因**：搜索框默认自动聚焦；应用图块是 `tabIndex=0` 焦点元素，鼠标左键 mousedown 会把焦点从搜索框迁到图块。部分 WebKit 路径下首次点击的焦点迁移吞掉 click/激活，用户看到第一次只把焦点移到应用、第二次才启动。
+- **修复**：`LauncherGrid` 图块 `onMouseDown` 对左键 `preventDefault()`，鼠标按下不再抢走搜索框焦点；启动继续由 window 捕获 pointerup 直接 `onActivate`（不依赖 click 合成或焦点变化）；保留搜索框默认聚焦与键盘箭头/Enter/Tab/⌘K 焦点行为。
+- **验证**：新增 E2E：聚焦搜索框后单击日历，一次点击 usage=1 且 activeElement 仍为 `.search-input`；总 E2E **120/120**；typecheck 0；Vitest 77；Rust 43；`npx tauri build` 成功；`.app` 与 DMG 内 .app 均通过 codesign；DMG `UniLaunch_0.3.10_aarch64.dmg`（3,092,713 bytes，SHA-256 `77ed83222d7d4b38402a40e48d17f3d2241febde449519ca695f881c3c32ae27`），`hdiutil verify` VALID；版本 **0.3.10**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

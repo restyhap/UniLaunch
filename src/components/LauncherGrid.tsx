@@ -744,6 +744,13 @@ export function LauncherGrid({
                 aria-label={label}
                 aria-pressed={isSelected ? true : undefined}
                 title={entry.badge ? `${entry.label} · ${entry.badge}` : entry.label}
+                onMouseDown={(event) => {
+                  // 搜索框默认聚焦时，阻止鼠标按下把焦点从输入框切到图块（首次点击只聚焦、
+                  // 第二次才启动的根因）；点击启动由 pointerup 直接完成，不依赖焦点变化。
+                  if (event.button === 0) {
+                    event.preventDefault();
+                  }
+                }}
                 onPointerDown={(event) => beginPointerDrag(event, entry, canDrag)}
                 onClick={(event) => handleTileClick(entry, event)}
                 onContextMenu={(event) => {

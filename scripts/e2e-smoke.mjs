@@ -392,6 +392,20 @@ async function main() {
     await page.locator('.toast').filter({ hasText: '已启动「备忘录」' }).waitFor();
     ok(true, '即使 WebView 未补发 click 事件，pointerup 也应在同一应用上触发启动');
 
+    // 搜索框默认聚焦时，单击应用图块应一次生效，且不把焦点从搜索框切走导致首次点击只聚焦。
+    await page.locator('.search-input').focus();
+    await page.locator('[data-tile-id="demo-calendar"]').click();
+    await page.locator('.toast').filter({ hasText: '已启动「日历」' }).waitFor();
+    await waitForSettings(page, (s) => s.usage['demo-calendar']?.count === 1, '日历单击一次即启动');
+    const clickFocus = await page.evaluate(() => ({
+      activeClass: document.activeElement?.className ?? '',
+      usage: JSON.parse(window.localStorage.getItem('unilaunch.preview.state.v1') ?? '{}')?.settings?.usage?.['demo-calendar']?.count ?? 0,
+    }));
+    ok(
+      clickFocus.activeClass.includes('search-input') && clickFocus.usage === 1,
+      `搜索框聚焦时单击应用应一次启动且焦点不被图块抢走（${JSON.stringify(clickFocus)}）`,
+    );
+
     // 拖动浮层 + Esc 取消：不改变顺序、不误启动、不隐藏窗口
     const orderBeforeCancel = await page
       .locator('.pages-slide.is-active .tile')
