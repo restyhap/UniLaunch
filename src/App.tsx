@@ -40,6 +40,7 @@ import {
   openTrackpadSettings,
   quitApp,
   requestGesturePermission,
+  restoreLauncherWindow,
   restoreSystemGestures,
   revealApp,
   savePersistedState,
@@ -259,6 +260,7 @@ export default function App() {
   const appRootRef = useRef<HTMLDivElement>(null);
   const windowAnimTimerRef = useRef<number | null>(null);
   const focusRefreshTimerRef = useRef<number | null>(null);
+  const gestureSystemActionAtRef = useRef(0);
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const scanAppsRef = useRef<
     (options: { force: boolean; announce: boolean; silent?: boolean }) => Promise<void>
@@ -559,6 +561,11 @@ export default function App() {
   // 窗口重新获得焦点时回到干净的首页（隐藏后再唤起 / 从其他应用切回）。
   useEffect(() => {
     const handleFocus = (): void => {
+      if (isTauriRuntime()) {
+        void restoreLauncherWindow().catch((error: unknown) => {
+          console.warn('恢复启动台窗口层级失败', error);
+        });
+      }
       if (
         renameTarget !== null ||
         deleteTarget !== null ||
@@ -1318,7 +1325,19 @@ export default function App() {
     }
   }
 
+  function claimGestureSystemAction(): boolean {
+    const now = Date.now();
+    if (now - gestureSystemActionAtRef.current < 1300) {
+      return false;
+    }
+    gestureSystemActionAtRef.current = now;
+    return true;
+  }
+
   async function handleGestureRequestPermission(): Promise<void> {
+    if (!claimGestureSystemAction()) {
+      return;
+    }
     try {
       const status = await requestGesturePermission();
       setGestureStatus(status);
@@ -1332,6 +1351,7 @@ export default function App() {
         });
       }
     } catch (error) {
+      gestureSystemActionAtRef.current = 0;
       pushToast({ tone: 'error', message: t('toast.permissionRequestFailed', { error: formatError(error) }) });
     }
   }
@@ -1360,9 +1380,13 @@ export default function App() {
   }
 
   async function handleGestureOpenSettings(): Promise<void> {
+    if (!claimGestureSystemAction()) {
+      return;
+    }
     try {
       await openGestureSettings();
     } catch (error) {
+      gestureSystemActionAtRef.current = 0;
       pushToast({ tone: 'error', message: t('toast.systemSettingsFailed', { error: formatError(error) }) });
     }
   }
@@ -1399,9 +1423,13 @@ export default function App() {
   }
 
   async function handleOpenTrackpadSettings(): Promise<void> {
+    if (!claimGestureSystemAction()) {
+      return;
+    }
     try {
       await openTrackpadSettings();
     } catch (error) {
+      gestureSystemActionAtRef.current = 0;
       pushToast({ tone: 'error', message: t('toast.trackpadFailed', { error: formatError(error) }) });
     }
   }

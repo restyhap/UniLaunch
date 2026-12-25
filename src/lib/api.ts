@@ -98,7 +98,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.3.7',
+    version: '0.3.8',
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
@@ -137,6 +137,13 @@ export async function openGestureSettings(): Promise<void> {
     return;
   }
   throw new Error(translate(getActiveLocale(), 'api.settingsUnsupported'));
+}
+
+/** 从系统权限提示 / 系统设置返回后，恢复启动台全屏层级与焦点。 */
+export async function restoreLauncherWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('restore_launcher_window');
+  }
 }
 
 function unsupportedGestureStatus(): GestureStatus {

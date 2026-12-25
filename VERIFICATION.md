@@ -241,6 +241,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **启动反馈与顺序**：用户建议“有反馈后再关闭并打开程序”方向合理，但若串行等待动画会额外增加打开延迟。实现改为并行：点击即播放 `launch-feedback` 170ms 一次性下压→弹起+扩散光晕，同时调用 `launchApp`；等待达到最短反馈时长后更新使用统计并 `dismissLauncher()` 隐藏淡出；启动失败不隐藏并提示；`prefers-reduced-motion` 跳过等待。E2E 断言启动时 `.tile-slot.is-launching .tile-icon-wrap` 动画名为 `launch-feedback` 且时长≤0.2s。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **43/43**；E2E **119/119**；`npx tauri build` 成功；DMG `UniLaunch_0.3.7_aarch64.dmg`（3,112,506 bytes，SHA-256 `508650da73766606934e61fb5a98cdad5e3b33233f42241b861210629462c748`），`hdiutil verify` VALID；版本升至 **0.3.7**。
 
+### 4.2.23 系统权限弹窗层级与安装包签名修复（0.3.8）
+
+- **弹窗显示层级**：启动台窗口原为 level25 全屏，点击“授权辅助功能 / 打开系统设置 / 打开触控板设置”后系统授权弹窗与 System Settings 被压在启动台后面。新增 `yield_launcher_for_system_ui`：调用前把 NSWindow 设为 level0 并 `orderBack`；`restore_launcher_window` 在窗口重新获得焦点时恢复全屏层级/位置/alpha（不重复 show/set_focus 防递归）；相关前端按钮增加 1300ms 防重入锁，避免重复打开。
+- **旧控制/添加控制找不到图标**：检查发现 Tauri 原包仅二进制 linker-signed：`codesign -dv` 显示 `flags=adhoc,linker-signed`、`Info.plist=not bound`、`Sealed Resources=none`，`codesign --verify --strict` 返回错误“code has no resources but signature indicates they must be present”；且 LaunchServices 数据库积累大量已卸载 DMG 卷的旧 UniLaunch 注册。修复：`tauri.conf.json` 的 `bundle.macOS` 设置 `signingIdentity: "-"`、`hardenedRuntime: false`，Tauri 对整个 .app 执行 ad-hoc 签名并生成 `_CodeSignature/CodeResources`；构建回读 `codesign --verify --deep --strict` 退出 0，`Identifier=com.unilaunch.desktop`、`Info.plist entries=16`、`Sealed Resources version=2 files=1`；DMG 内 .app 同样验证通过。应用启动时调用 LaunchServices `lsregister -f` 刷新当前安装路径注册。旧版 ad-hoc 控制项需用户在系统设置手动删除后点击“+”选择 Applications 内的新版 UniLaunch.app（跨版本稳定授权仍需 Developer ID 签名）。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **43/43**；E2E **119/119**；`npx tauri build` 成功；DMG `UniLaunch_0.3.8_aarch64.dmg`（3,093,115 bytes，SHA-256 `be333b4ea413fc2bfd359925a2bad15a368371348609ec8b7573e17aab5e2793`），`hdiutil verify` VALID；版本升至 **0.3.8**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

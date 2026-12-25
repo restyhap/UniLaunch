@@ -264,12 +264,14 @@ fn set_gesture_enabled(app: AppHandle, enabled: bool) -> Result<gesture::Gesture
 }
 
 #[tauri::command]
-fn request_gesture_permission() -> Result<gesture::GestureStatus, String> {
+fn request_gesture_permission(app: AppHandle) -> Result<gesture::GestureStatus, String> {
+    yield_launcher_for_system_ui(&app);
     gesture::request_permission()
 }
 
 #[tauri::command]
-fn open_gesture_settings() -> Result<(), String> {
+fn open_gesture_settings(app: AppHandle) -> Result<(), String> {
+    yield_launcher_for_system_ui(&app);
     gesture::open_privacy_settings()
 }
 
@@ -284,7 +286,8 @@ fn restore_system_gestures() -> Result<gesture::GestureStatus, String> {
 }
 
 #[tauri::command]
-fn open_trackpad_settings() -> Result<(), String> {
+fn open_trackpad_settings(app: AppHandle) -> Result<(), String> {
+    yield_launcher_for_system_ui(&app);
     gesture::open_trackpad_settings()
 }
 
@@ -400,6 +403,73 @@ fn apply_launcher_window(window: &tauri::WebviewWindow) {
         }
         let _: () = msg_send![ns_window, setLevel: 25_i64];
     }
+}
+
+/// 打开系统权限提示/系统设置前，先让启动台降为普通层级并后置：
+/// 这样「设备控制与数据访问 / 辅助功能」授权弹窗和 System Settings 才会显示在启动台之上。
+#[cfg(target_os = "macos")]
+fn yield_launcher_for_system_ui(app: &AppHandle) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = WINDOW_ANIMATION_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(ptr) = window.ns_window() {
+            let ns_window = ptr.cast::<AnyObject>();
+            unsafe {
+                let _: () = msg_send![ns_window, setLevel: 0_i64];
+                let _: () = msg_send![ns_window, orderBack: std::ptr::null_mut::<AnyObject>()];
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn yield_launcher_for_system_ui(_app: &AppHandle) {}
+
+/// 用户从系统设置/授权提示返回 UniLaunch 时，恢复全屏层级、位置与焦点。
+#[tauri::command]
+fn restore_launcher_window(app: AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        // 只恢复全屏层级/位置与 alpha；不重复 show/set_focus，避免 focus 事件递归触发。
+        apply_launcher_window(&window);
+        if window.is_visible().unwrap_or(false) {
+            set_window_alpha(&window, 1.0);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+/// 把当前 .app 重新注册到 LaunchServices；避免旧缓存/多次挂载残留导致
+/// 「添加控制」选择器或图标缓存读取不到当前安装的 UniLaunch。
+#[cfg(target_os = "macos")]
+fn register_app_bundle() {
+    let Some(app) = bundle_root_from_executable(std::env::current_exe().unwrap_or_default()) else {
+        return;
+    };
+    let registrar = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if Path::new(registrar).exists() {
+        let _ = Command::new(registrar)
+            .arg("-f")
+            .arg(&app)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn bundle_root_from_executable(executable: PathBuf) -> Option<PathBuf> {
+    // .../UniLaunch.app/Contents/MacOS/unilaunch -> .../UniLaunch.app
+    let app = executable
+        .parent()?
+        .parent()?
+        .parent()?;
+    (app.extension().and_then(|ext| ext.to_str()) == Some("app")).then(|| app.to_path_buf())
 }
 
 /// 在透明窗口的 WebView 下方安装系统级毛玻璃视图：当壁纸设为“透明磨砂”时，
@@ -791,6 +861,7 @@ pub fn run() {
             takeover_system_gestures,
             restore_system_gestures,
             open_trackpad_settings,
+            restore_launcher_window,
             set_frosted_clarity,
             set_frosted_blur
         ])
@@ -826,6 +897,7 @@ pub fn run() {
                 // 显式保持 Regular：应用隐藏窗口后仍常驻 Dock / Sidebar 底栏，可再次点击图标切换。
                 let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
                 install_app_menu(&handle)?;
+                register_app_bundle();
                 if let Some(window) = app.get_webview_window("main") {
                     apply_launcher_window(&window);
                     install_visual_effect(&window);
