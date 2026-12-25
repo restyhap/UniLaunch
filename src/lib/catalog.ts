@@ -175,15 +175,21 @@ function buildCustomFolders(
   const folders: FolderItem[] = [];
   for (const spec of settings.customFolders) {
     const folderApps: AppEntry[] = [];
+    const localSeen = new Set<string>();
     for (const appId of spec.appIds) {
       const app = byId.get(appId);
-      if (app && !claimed.has(appId)) {
+      if (app && !claimed.has(appId) && !localSeen.has(appId)) {
+        localSeen.add(appId);
         folderApps.push(app);
-        claimed.add(appId);
       }
     }
-    if (folderApps.length === 0) {
+    // 只剩 0 或 1 个可见成员的文件夹视为已解散：不要 claim 最后一个应用，
+    // 让它按原 token 位置回到普通顶层网格，避免“移出电话后密码被空文件夹藏住”。
+    if (folderApps.length < 2) {
       continue;
+    }
+    for (const app of folderApps) {
+      claimed.add(app.id);
     }
     folders.push({
       kind: 'folder',

@@ -1581,6 +1581,66 @@ async function main() {
     );
     ok(true, '自动翻页后可跨页拖放，源应用落到新页目标之前');
 
+    // 2 成员文件夹拖出 1 个后自动解散：移出项与剩余项都必须回到主网格，不能丢失密码类应用。
+    const dissolveFolder = page
+      .locator('.tile[data-kind="folder"]')
+      .filter({ hasText: '效率办公' });
+    const dissolveFolderPage = await dissolveFolder.evaluate(
+      (node) => node.closest('.pages-slide')?.getAttribute('data-page') ?? '0',
+    );
+    await page.locator('.page-dot').nth(Number(dissolveFolderPage)).click();
+    await page.waitForFunction(
+      (target) => document.querySelector('.pages-slide.is-active')?.getAttribute('data-page') === target,
+      dissolveFolderPage,
+    );
+    await page.waitForTimeout(720);
+    await page
+      .locator('.pages-slide.is-active .tile[data-kind="folder"]')
+      .filter({ hasText: '效率办公' })
+      .click();
+    await page.locator('.folder-modal-card').waitFor();
+    await page.waitForTimeout(360);
+    ok(
+      (await page.locator('.folder-modal-card .tile').count()) === 2,
+      '自动解散回归：文件夹内应有两个成员',
+    );
+    const dissolveLinear = await page
+      .locator('.folder-modal-card [data-tile-id="demo-linear"]')
+      .boundingBox();
+    if (!dissolveLinear) {
+      throw new Error('找不到用于自动解散回归的 Linear 图块');
+    }
+    await page.mouse.move(
+      dissolveLinear.x + dissolveLinear.width / 2,
+      dissolveLinear.y + dissolveLinear.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      dissolveLinear.x + dissolveLinear.width / 2 + 10,
+      dissolveLinear.y + dissolveLinear.height / 2,
+      { steps: 3 },
+    );
+    await page.mouse.move(36, 360, { steps: 14 });
+    await page.locator('.folder-modal-card.is-drop-out').waitFor();
+    await page.mouse.up();
+    await page.locator('.folder-modal-layer').waitFor({ state: 'detached' });
+    await page.locator('.pages-slide.is-active [data-tile-id="demo-linear"]').waitFor();
+    await page.locator('.pages-slide.is-active [data-tile-id="demo-obsidian"]').waitFor();
+    await waitForSettings(
+      page,
+      (s) => Array.isArray(s.customFolders) && s.customFolders.length === 0,
+      '2 成员文件夹拖出 1 个后自动解散',
+    );
+    const dissolveState = await page.evaluate(() => ({
+      linear: Boolean(document.querySelector('.pages-slide.is-active [data-tile-id="demo-linear"]')),
+      remaining: Boolean(document.querySelector('.pages-slide.is-active [data-tile-id="demo-obsidian"]')),
+      folderCount: document.querySelectorAll('.pages-slide.is-active .tile[data-kind="folder"]').length,
+    }));
+    ok(
+      dissolveState.linear && dissolveState.remaining && dissolveState.folderCount === 0,
+      `自动解散后移出项与剩余成员都应显示在主网格（${JSON.stringify(dissolveState)}）`,
+    );
+
     // ------------------------------------------------------------------
     // 15. i18n：9 种语言、无日文、切换后界面与设置即时更新并持久化
     // ------------------------------------------------------------------

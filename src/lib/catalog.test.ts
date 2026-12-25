@@ -188,6 +188,20 @@ describe('buildCatalogView · default flat + custom folders', () => {
     ]);
   });
 
+  it('auto-dissolves a one-member custom folder so the remaining app stays visible on the grid', () => {
+    const settings = withSettings({
+      grouping: 'flat',
+      sortBy: 'custom',
+      customOrder: ['custom:one', 'notion', 'linear'],
+      customFolders: [{ id: 'custom:one', name: '电话和密码', appIds: ['notion'] }],
+    });
+    const view = buildCatalogView(APPS, settings);
+    expect(view.items.some((item) => item.kind === 'folder' && item.id === 'custom:one')).toBe(false);
+    const directIds = view.items.flatMap((item) => (item.kind === 'app' ? [item.id] : []));
+    expect(directIds).toContain('notion');
+    expect(directIds).toContain('linear');
+  });
+
   it('suggests a folder name from application characteristics', () => {
     const vscode = APPS.find((app) => app.id === 'vscode');
     const xcode = APPS.find((app) => app.id === 'xcode');

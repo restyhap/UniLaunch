@@ -1864,10 +1864,24 @@ export default function App() {
       // 与 LaunchOS 的 Dissolve Folders 一致：拖出后只剩 0 或 1 个成员时自动解散，
       // 剩余成员在其保留 token 的位置恢复为普通顶层应用。
       if (remaining.length <= 1) {
+        const withoutFolder = placedOrder.filter((token) => token !== folderId);
+        // 即使旧配置里剩余成员的 token 丢失，也要把它补在文件夹 token 原位置，
+        // 保证自动解散后剩余应用立即回到主网格，而不是被丢到末尾或消失。
+        const missing = remaining.filter((id) => !withoutFolder.includes(id));
+        if (missing.length > 0) {
+          const folderIndex = placedOrder.indexOf(folderId);
+          const insertAt =
+            folderIndex >= 0
+              ? placedOrder
+                  .slice(0, folderIndex)
+                  .filter((token) => withoutFolder.includes(token)).length
+              : withoutFolder.length;
+          withoutFolder.splice(insertAt, 0, ...missing);
+        }
         return {
           ...previous,
           customFolders: previous.customFolders.filter((item) => item.id !== folderId),
-          customOrder: placedOrder.filter((token) => token !== folderId),
+          customOrder: withoutFolder,
         };
       }
       return {

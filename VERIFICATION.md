@@ -259,6 +259,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`LauncherGrid` 图块 `onMouseDown` 对左键 `preventDefault()`，鼠标按下不再抢走搜索框焦点；启动继续由 window 捕获 pointerup 直接 `onActivate`（不依赖 click 合成或焦点变化）；保留搜索框默认聚焦与键盘箭头/Enter/Tab/⌘K 焦点行为。
 - **验证**：新增 E2E：聚焦搜索框后单击日历，一次点击 usage=1 且 activeElement 仍为 `.search-input`；总 E2E **120/120**；typecheck 0；Vitest 77；Rust 43；`npx tauri build` 成功；`.app` 与 DMG 内 .app 均通过 codesign；DMG `UniLaunch_0.3.10_aarch64.dmg`（3,092,713 bytes，SHA-256 `77ed83222d7d4b38402a40e48d17f3d2241febde449519ca695f881c3c32ae27`），`hdiutil verify` VALID；版本 **0.3.10**。
 
+### 4.2.26 修复文件夹拖出后剩余成员消失（0.3.11）
+
+- **根因**：自定义文件夹移出成员后，若设置残留 1 成员文件夹，`buildCustomFolders` 仍把最后成员 claim 并折叠，顶层网格就看不到该应用；另外自动解散分支只依赖旧 `customOrder` 中剩余成员 token，旧配置缺 token 时会落到末尾或不可见。
+- **修复**：`buildCustomFolders` 将可见成员 <2 的自定义文件夹视为已解散，不 claim 最后成员，让其按原 token 回到顶层网格（支持隐藏成员/旧残留状态）；`handleFolderDropOutside` 自动解散时将缺失的剩余成员 token 补插到文件夹 token 原位置；新增 Vitest 1 成员文件夹自动解散用例、E2E 2 成员文件夹拖出 1 个后移出项与剩余项均在主网格且文件夹消失。
+- **验证**：typecheck 0；Vitest **78/78**；Rust **43/43**；E2E **122/122**；`npx tauri build` 成功；完整 `.app` 通过 codesign；DMG `UniLaunch_0.3.11_aarch64.dmg`（3,093,598 bytes，SHA-256 `a73e625e424da0f8ce73ff45d7132dc5deaf346f1c54512ba91ba06ba3fca01d`），`hdiutil verify` VALID；版本 **0.3.11**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
