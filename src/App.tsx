@@ -500,15 +500,6 @@ export default function App() {
             onClick: () => setSettingsOpen(true),
           },
         });
-        // 主动触发一次系统辅助功能授权提示，减少用户找不到入口的情况。
-        try {
-          const next = await requestGesturePermission();
-          if (!cancelled) {
-            setGestureStatus(next);
-          }
-        } catch (error) {
-          console.warn('请求辅助功能权限失败', error);
-        }
       }
     })();
     return () => {
@@ -1343,13 +1334,15 @@ export default function App() {
       setGestureStatus(status);
       if (status.permission === 'granted') {
         pushToast({ tone: 'success', message: t('toast.permissionGranted') });
-      } else {
-        pushToast({
-          tone: 'info',
-          message: t('toast.permissionPrompt'),
-          durationMs: 5600,
-        });
+        return;
       }
+      // 直接打开系统设置（启动台已先降为普通窗口层级），不再触发会残留的系统授权弹窗。
+      await openGestureSettings();
+      pushToast({
+        tone: 'info',
+        message: t('toast.permissionPrompt'),
+        durationMs: 5600,
+      });
     } catch (error) {
       gestureSystemActionAtRef.current = 0;
       pushToast({ tone: 'error', message: t('toast.permissionRequestFailed', { error: formatError(error) }) });

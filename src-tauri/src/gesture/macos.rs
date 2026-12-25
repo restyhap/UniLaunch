@@ -41,7 +41,6 @@ extern "C" {
     fn ul_gesture_running() -> i32;
     fn ul_gesture_device_count() -> i32;
     fn ul_gesture_permission_status() -> i32;
-    fn ul_gesture_request_permission() -> i32;
 }
 
 const MAX_TOUCHES: usize = 32;
@@ -358,7 +357,10 @@ pub fn status() -> GestureStatus {
 }
 
 pub fn request_permission() -> Result<GestureStatus, String> {
-    let trusted = unsafe { ul_gesture_request_permission() } == 1;
+    // 不再调用 AXIsProcessTrustedWithOptions 的系统授权提示：macOS 27 的
+    // universalAccessAuthWarn 在点击“打开系统设置”后可能长期残留不消失。
+    // 由前端直接打开系统设置面板引导用户授权，避免残留弹窗。
+    let trusted = unsafe { ul_gesture_permission_status() } == 1;
     if trusted {
         let _control = lock_control();
         let should_start = {

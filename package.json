@@ -1,7 +1,7 @@
 {
   "name": "unilaunch",
   "private": true,
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "UniLaunch — 跨平台 Launchpad 风格启动台（Tauri 2）",
   "type": "module",
   "scripts": {

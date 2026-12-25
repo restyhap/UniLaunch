@@ -247,6 +247,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **旧控制/添加控制找不到图标**：检查发现 Tauri 原包仅二进制 linker-signed：`codesign -dv` 显示 `flags=adhoc,linker-signed`、`Info.plist=not bound`、`Sealed Resources=none`，`codesign --verify --strict` 返回错误“code has no resources but signature indicates they must be present”；且 LaunchServices 数据库积累大量已卸载 DMG 卷的旧 UniLaunch 注册。修复：`tauri.conf.json` 的 `bundle.macOS` 设置 `signingIdentity: "-"`、`hardenedRuntime: false`，Tauri 对整个 .app 执行 ad-hoc 签名并生成 `_CodeSignature/CodeResources`；构建回读 `codesign --verify --deep --strict` 退出 0，`Identifier=com.unilaunch.desktop`、`Info.plist entries=16`、`Sealed Resources version=2 files=1`；DMG 内 .app 同样验证通过。应用启动时调用 LaunchServices `lsregister -f` 刷新当前安装路径注册。旧版 ad-hoc 控制项需用户在系统设置手动删除后点击“+”选择 Applications 内的新版 UniLaunch.app（跨版本稳定授权仍需 Developer ID 签名）。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **43/43**；E2E **119/119**；`npx tauri build` 成功；DMG `UniLaunch_0.3.8_aarch64.dmg`（3,093,115 bytes，SHA-256 `be333b4ea413fc2bfd359925a2bad15a368371348609ec8b7573e17aab5e2793`），`hdiutil verify` VALID；版本升至 **0.3.8**。
 
+### 4.2.24 移除残留的系统 AX 授权弹窗（0.3.9）
+
+- **现象与根因**：用户点击系统弹窗「打开系统设置」后，`universalAccessAuthWarn`（窗口标题“设备控制和数据访问”）仍留在屏幕；该辅助进程自 12/21 起持续存在。macOS 27 的 `AXIsProcessTrustedWithOptions(kAXTrustedCheckOptionPrompt=true)` 提示框在点击打开设置后可能不消失；且启动时 App 会自动调用一次 request，导致残留提示反复出现。
+- **修复**：`gesture/macos.rs::request_permission` 改为只查询 `ul_gesture_permission_status()`，不再调用 `AXIsProcessTrustedWithOptions`（移除 bridge 的 `ul_gesture_request_permission`）；启动 effect 不再自动触发 request。设置中「授权辅助功能」按钮检查状态后如未授权，直接调用已降层/后置的 `openGestureSettings()` 打开系统设置面板；Toast 改为“已打开系统设置…”；系统设置/触控板/授权入口统一 1300ms 防重入锁。验证后已终止残留的旧 `universalAccessAuthWarn` 提示进程（保留 System Settings 面板）。
+- **真机辅助验证**：检查窗口列表确认 `universalAccessAuthWarn` 窗口已消失，System Settings 的“设备控制和数据访问”面板保持打开；安装版 .app 完整签名校验通过、LaunchServices 图标 1024px 可读。验证：typecheck 0、Vitest 77、Rust 43、E2E 119、`npx tauri build` 成功；DMG `UniLaunch_0.3.9_aarch64.dmg`（3,093,011 bytes，SHA-256 `c2ad8f1a01cc7fc0405cd52af9679e843494c776801b5992a28c9e0756fdbad0`），`hdiutil verify` VALID；版本 **0.3.9**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

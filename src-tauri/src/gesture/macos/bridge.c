@@ -388,24 +388,6 @@ int32_t ul_gesture_permission_status(void) {
     return AXIsProcessTrusted() ? 1 : 0;
 }
 
-int32_t ul_gesture_request_permission(void) {
-    const void *keys[] = {(const void *)kAXTrustedCheckOptionPrompt};
-    const void *values[] = {(const void *)kCFBooleanTrue};
-    CFDictionaryRef options = CFDictionaryCreate(
-        kCFAllocatorDefault,
-        keys,
-        values,
-        1,
-        &kCFTypeDictionaryKeyCallBacks,
-        &kCFTypeDictionaryValueCallBacks);
-    if (options == NULL) {
-        return AXIsProcessTrusted() ? 1 : 0;
-    }
-    Boolean trusted = AXIsProcessTrustedWithOptions(options);
-    CFRelease(options);
-    return trusted ? 1 : 0;
-}
-
 /*
  * 通过私有 NXOpenEventStatus / IOConnectSetCFProperties 立即更新内核事件状态驱动中的
  * 系统手势开关（仅由用户在 UniLaunch 设置中明确点击「接管/恢复」时调用）。
