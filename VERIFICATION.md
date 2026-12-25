@@ -320,6 +320,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **开机自动启动**：接入 `tauri-plugin-autostart`（LaunchAgent 模式，`--autostart` 参数；macOS 生成 `~/Library/LaunchAgents/UniLaunch.plist`），后端新增 `autostart_enabled` / `set_autostart_enabled` 命令；设置 →「启动」新增开关与 9 种语言文案；登录启动仅后台托盘/手势常驻，不主动弹窗。实机 LaunchAgent plist 已生成（ProgramArguments `/Applications/UniLaunch.app/Contents/MacOS/unilaunch --autostart`、RunAtLoad true），E2E 新增 2 项开关开启/关闭断言。
 - **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E **129/129**；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.17_aarch64.dmg`（3,213,998 bytes，SHA-256 `8d0434bb08f9be7666036089a9ed42e505d637d476087f4e1c2e2dfa75c4c839`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.17 并运行。未提交/推送/发布。
 
+### 4.2.36 点击搜索栏/顶栏空白处隐藏界面（0.3.18）
+
+- **根因**：空白点击隐藏只绑定在 `<main className="stage">` 的 `onPointerDown`，顶部 `<header className="topbar">` 是 stage 的兄弟节点；点击搜索栏周围顶栏空白处不会命中隐藏逻辑。
+- **修复**：顶栏新增 `onPointerDown={handleStagePointerDown}`；空白判定排除交互/内容元素 `.search-field`（输入框、清除按钮、放大镜/快捷键提示）、`.brand-chip` 与设置按钮等，点击顶栏空白立即清空状态并调用 `dismissLauncher()`；点击搜索栏内部控件不会误隐藏。
+- **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E **131/131**（新增顶栏空白点击隐藏 + 点击搜索栏控件不隐藏断言）；`npx tauri build` 成功；`.app` 与 DMG 通过 codesign；DMG `UniLaunch_0.3.18_aarch64.dmg`（3,215,281 bytes，SHA-256 `a68228a3faec9e2402f0c9dafd37f69dedd7dfce3a5b8bc82d2deeffd56cf26d`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.18 并启动。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

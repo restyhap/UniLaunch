@@ -1433,6 +1433,27 @@ async function main() {
         chromeMotion.hide.includes('launcher-chrome-out'),
       `显示时仅顶栏/底栏做轻量入场，整页不做首次合成层动画；隐藏保留退场动画（${JSON.stringify(chromeMotion)}）`,
     );
+    // 顶栏 / 搜索栏周围空白处也应像启动台空白一样隐藏；搜索框本身不隐藏。
+    await page.evaluate(() => {
+      window.__unilaunchHideCount = 0;
+    });
+    await page.mouse.move(350, 42);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__unilaunchHideCount === 1);
+    await page.mouse.up();
+    await page.waitForFunction(
+      () => !document.querySelector('.app')?.classList.contains('is-leaving'),
+    );
+    ok(true, '点击顶栏 / 搜索栏周围空白处应隐藏界面');
+    await page.locator('.search-icon').click();
+    ok(
+      (await page.evaluate(() => window.__unilaunchHideCount)) === 1,
+      '点击搜索栏控件本身不应被当作空白隐藏',
+    );
+    await page.evaluate(() => {
+      window.__unilaunchHideCount = 0;
+    });
+
     await page.mouse.move(18, 300);
     await page.mouse.down();
     await page.waitForFunction(() => document.querySelector('.app')?.classList.contains('is-leaving'));

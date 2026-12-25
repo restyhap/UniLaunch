@@ -1991,7 +1991,7 @@ export default function App() {
     }
     if (
       target.closest(
-        '[data-tile-id], button, a, input, select, textarea, .empty-state, .folder-head, .context-menu, .modal-card',
+        '[data-tile-id], button, a, input, select, textarea, .search-field, .brand-chip, .empty-state, .folder-head, .context-menu, .modal-card',
       )
     ) {
       return;
@@ -2405,7 +2405,11 @@ export default function App() {
         />
       ) : (
         <>
-          <header className="topbar" inert={activeFolder !== null}>
+          <header
+            className="topbar"
+            inert={activeFolder !== null}
+            onPointerDown={handleStagePointerDown}
+          >
             <div className="topbar-left">
               <div className="brand-chip">
                 <BrandMark size={24} />
