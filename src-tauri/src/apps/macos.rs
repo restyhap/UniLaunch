@@ -687,6 +687,191 @@ fn png_is_blank(path: &Path) -> bool {
     }
 }
 
+/// 图标统一画布与可见内容标准：所有应用图标都输出 192×192 透明 PNG，
+/// 并将非透明主体的最长边缩放到 160px（约 83.3%），居中放置。
+/// 解决部分系统应用（如 Phone 全画布 192px）与带透明内边距的应用（如 Passwords 约 160px）
+/// 并排显示时大小不一致的问题。
+const ICON_CANVAS_PX: u32 = 192;
+const ICON_CONTENT_PX: u32 = 160;
+const ICON_ALPHA_THRESHOLD: u8 = 16;
+const ICON_NORMALIZE_REVISION: &str = "v1";
+
+/// 返回不透明内容包围盒 (min_x, min_y, max_x, max_y)；忽略低透明度阴影。
+fn alpha_bbox(width: u32, height: u32, rgba: &[u8], threshold: u8) -> Option<(u32, u32, u32, u32)> {
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0_u32;
+    let mut max_y = 0_u32;
+    let mut found = false;
+    for y in 0..height {
+        for x in 0..width {
+            let alpha = rgba[((y * width + x) * 4 + 3) as usize];
+            if alpha > threshold {
+                found = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    found.then_some((min_x, min_y, max_x, max_y))
+}
+
+/// 解码 PNG 为 RGBA8（支持 RGB / RGBA / 灰度 / 灰度+Alpha；不支持的编码返回 None 保留原图）。
+fn decode_png_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    let file = File::open(path).ok()?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buffer = vec![0_u8; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buffer).ok()?;
+    if info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let pixels = &buffer[..info.buffer_size()];
+    let count = (info.width * info.height) as usize;
+    let mut rgba = Vec::with_capacity(count * 4);
+    match info.color_type {
+        png::ColorType::Rgba => rgba.extend_from_slice(pixels),
+        png::ColorType::Rgb => {
+            for chunk in pixels.chunks_exact(3) {
+                rgba.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for chunk in pixels.chunks_exact(2) {
+                rgba.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+            }
+        }
+        png::ColorType::Grayscale => {
+            for &gray in pixels {
+                rgba.extend_from_slice(&[gray, gray, gray, 255]);
+            }
+        }
+        _ => return None,
+    }
+    if rgba.len() != count * 4 {
+        return None;
+    }
+    Some((info.width, info.height, rgba))
+}
+
+/// 在裁剪包围盒内做带 alpha 预乘的双线性采样，避免缩放出现黑边或半透明毛刺。
+fn sample_rgba_bilinear(
+    source: &[u8],
+    width: u32,
+    height: u32,
+    min_x: u32,
+    min_y: u32,
+    max_x: u32,
+    max_y: u32,
+    sx: f64,
+    sy: f64,
+) -> [u8; 4] {
+    let clamp_x = |value: i64| value.clamp(min_x as i64, max_x as i64) as u32;
+    let clamp_y = |value: i64| value.clamp(min_y as i64, max_y as i64) as u32;
+    let x0f = sx.floor();
+    let y0f = sy.floor();
+    let fx = sx - x0f;
+    let fy = sy - y0f;
+    let x0 = clamp_x(x0f as i64);
+    let x1 = clamp_x(x0f as i64 + 1);
+    let y0 = clamp_y(y0f as i64);
+    let y1 = clamp_y(y0f as i64 + 1).min(height.saturating_sub(1));
+    let weights = [
+        (x0, y0, (1.0 - fx) * (1.0 - fy)),
+        (x1, y0, fx * (1.0 - fy)),
+        (x0, y1, (1.0 - fx) * fy),
+        (x1, y1, fx * fy),
+    ];
+    let mut r = 0.0;
+    let mut g = 0.0;
+    let mut b = 0.0;
+    let mut a = 0.0;
+    for (px, py, weight) in weights {
+        if weight <= 0.0 {
+            continue;
+        }
+        let index = ((py * width + px) * 4) as usize;
+        let alpha = source[index + 3] as f64 / 255.0;
+        let factor = weight * alpha;
+        r += source[index] as f64 * factor;
+        g += source[index + 1] as f64 * factor;
+        b += source[index + 2] as f64 * factor;
+        a += source[index + 3] as f64 * weight;
+    }
+    if a <= 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let unpremultiply = 255.0 / a;
+    [
+        (r * unpremultiply).round().clamp(0.0, 255.0) as u8,
+        (g * unpremultiply).round().clamp(0.0, 255.0) as u8,
+        (b * unpremultiply).round().clamp(0.0, 255.0) as u8,
+        a.round().clamp(0.0, 255.0) as u8,
+    ]
+}
+
+/// 将单个缓存图标归一化到统一可见尺寸；返回是否成功写回。
+fn normalize_icon_file(path: &Path) -> bool {
+    let Some((width, height, rgba)) = decode_png_rgba(path) else {
+        return false;
+    };
+    let Some((min_x, min_y, max_x, max_y)) =
+        alpha_bbox(width, height, &rgba, ICON_ALPHA_THRESHOLD)
+    else {
+        return false;
+    };
+    let bbox_w = max_x - min_x + 1;
+    let bbox_h = max_y - min_y + 1;
+    let longest = bbox_w.max(bbox_h);
+    let target_w = ((bbox_w as f64) * (ICON_CONTENT_PX as f64) / (longest as f64))
+        .round()
+        .max(1.0) as u32;
+    let target_h = ((bbox_h as f64) * (ICON_CONTENT_PX as f64) / (longest as f64))
+        .round()
+        .max(1.0) as u32;
+    let offset_x = (ICON_CANVAS_PX - target_w) / 2;
+    let offset_y = (ICON_CANVAS_PX - target_h) / 2;
+    let mut out = vec![0_u8; (ICON_CANVAS_PX * ICON_CANVAS_PX * 4) as usize];
+    let scale_x = target_w as f64 / bbox_w as f64;
+    let scale_y = target_h as f64 / bbox_h as f64;
+    for dy in 0..target_h {
+        for dx in 0..target_w {
+            let sx = min_x as f64 + (dx as f64 + 0.5) / scale_x - 0.5;
+            let sy = min_y as f64 + (dy as f64 + 0.5) / scale_y - 0.5;
+            let pixel = sample_rgba_bilinear(
+                &rgba, width, height, min_x, min_y, max_x, max_y, sx, sy,
+            );
+            let index = (((offset_y + dy) * ICON_CANVAS_PX + offset_x + dx) * 4) as usize;
+            out[index..index + 4].copy_from_slice(&pixel);
+        }
+    }
+    let temp_path = path.with_extension("png.tmp");
+    let Ok(file) = File::create(&temp_path) else {
+        return false;
+    };
+    let mut encoder = png::Encoder::new(file, ICON_CANVAS_PX, ICON_CANVAS_PX);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let write_ok = (|| -> Result<(), png::EncodingError> {
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&out)?;
+        writer.finish()?;
+        Ok(())
+    })();
+    if write_ok.is_err() {
+        let _ = fs::remove_file(&temp_path);
+        return false;
+    }
+    if fs::rename(&temp_path, path).is_err() {
+        let _ = fs::remove_file(&temp_path);
+        return false;
+    }
+    true
+}
+
 const ICON_CACHE_REVISION: &str = "v3";
 
 fn cache_is_usable(dest: &Path, stamp: SystemTime, audit_png: bool) -> bool {
@@ -705,8 +890,13 @@ fn generate_icons(dir: &Path, apps: &[PendingApp]) {
     let audit_png = fs::read_to_string(&revision_path)
         .map(|revision| revision.trim() != ICON_CACHE_REVISION)
         .unwrap_or(true);
+    let normalize_marker = dir.join("_icon_normalize_revision");
+    let normalize_all = fs::read_to_string(&normalize_marker)
+        .map(|revision| revision.trim() != ICON_NORMALIZE_REVISION)
+        .unwrap_or(true);
     let mut icns_jobs = Vec::new();
     let mut workspace_jobs = Vec::new();
+    let mut regenerated = HashSet::new();
     for app in apps {
         let dest = dir.join(format!("{}.png", app.entry.id));
         if cache_is_usable(&dest, app.stamp, audit_png) {
@@ -714,6 +904,7 @@ fn generate_icons(dir: &Path, apps: &[PendingApp]) {
         }
         // 缓存过期，或旧版本缓存了全透明的占位图：删除后重新生成。
         let _ = fs::remove_file(&dest);
+        regenerated.insert(dest.clone());
         match &app.icon_source {
             IconSource::Icns(src) => icns_jobs.push((src.clone(), dest)),
             IconSource::Workspace => workspace_jobs.push((PathBuf::from(&app.entry.path), dest)),
@@ -731,6 +922,16 @@ fn generate_icons(dir: &Path, apps: &[PendingApp]) {
     }
     generate_workspace_icons(dir, workspace_jobs);
     let _ = fs::write(&revision_path, ICON_CACHE_REVISION);
+    if normalize_all || !regenerated.is_empty() {
+        // 新生成图标只处理本次重建项；升级后的首次扫描统一归一化旧缓存并写入版本标记。
+        for app in apps {
+            let dest = dir.join(format!("{}.png", app.entry.id));
+            if normalize_all || regenerated.contains(&dest) {
+                let _ = normalize_icon_file(&dest);
+            }
+        }
+        let _ = fs::write(&normalize_marker, ICON_NORMALIZE_REVISION);
+    }
 }
 
 /// 返回转换失败/输出为空白图的 dest 列表。
@@ -890,6 +1091,60 @@ mod tests {
         assert!(!png_is_blank(&path));
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn normalize_icon_file_unifies_full_bleed_and_padded_icons() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        let write_icon = |name: &str, visible: u32| -> PathBuf {
+            let path = std::env::temp_dir().join(format!(
+                "unilaunch-icon-norm-{}-{stamp}-{name}.png",
+                std::process::id()
+            ));
+            let mut pixels = vec![0_u8; (ICON_CANVAS_PX * ICON_CANVAS_PX * 4) as usize];
+            let start = (ICON_CANVAS_PX - visible) / 2;
+            for y in start..start + visible {
+                for x in start..start + visible {
+                    let index = ((y * ICON_CANVAS_PX + x) * 4) as usize;
+                    pixels[index..index + 4].copy_from_slice(&[40, 120, 240, 255]);
+                }
+            }
+            let file = File::create(&path).expect("创建图标测试 PNG");
+            let mut encoder = png::Encoder::new(file, ICON_CANVAS_PX, ICON_CANVAS_PX);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("写入 PNG 头");
+            writer.write_image_data(&pixels).expect("写入 PNG 像素");
+            path
+        };
+        let full_bleed = write_icon("full", ICON_CANVAS_PX);
+        let padded = write_icon("padded", 160);
+        assert!(normalize_icon_file(&full_bleed));
+        assert!(normalize_icon_file(&padded));
+        let check = |path: &Path| -> (u32, u32, f64, f64) {
+            let (w, h, rgba) = decode_png_rgba(path).expect("解码归一化图标");
+            let (min_x, min_y, max_x, max_y) =
+                alpha_bbox(w, h, &rgba, ICON_ALPHA_THRESHOLD).expect("找到可见内容");
+            let bw = max_x - min_x + 1;
+            let bh = max_y - min_y + 1;
+            let larger = bw.max(bh);
+            let center_x = (min_x + max_x) as f64 / 2.0;
+            let center_y = (min_y + max_y) as f64 / 2.0;
+            (larger, bw.min(bh), center_x, center_y)
+        };
+        let full_bbox = check(&full_bleed);
+        let padded_bbox = check(&padded);
+        assert_eq!(full_bbox.0, ICON_CONTENT_PX);
+        assert_eq!(padded_bbox.0, ICON_CONTENT_PX);
+        assert!((full_bbox.2 - 95.5).abs() <= 0.6);
+        assert!((padded_bbox.2 - 95.5).abs() <= 0.6);
+        assert!((full_bbox.3 - 95.5).abs() <= 0.6);
+        assert!((padded_bbox.3 - 95.5).abs() <= 0.6);
+        let _ = fs::remove_file(&full_bleed);
+        let _ = fs::remove_file(&padded);
     }
 }
 

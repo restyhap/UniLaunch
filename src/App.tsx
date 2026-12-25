@@ -1055,10 +1055,23 @@ export default function App() {
       return;
     }
     launchBusyRef.current = true;
+    const startedAt = performance.now();
     setLaunchingId(app.id);
     const label = displayName(app, settings);
     try {
+      // 应用打开与点击反馈并行启动：先让图标播完一次短促的启动反馈，
+      // 再在反馈结束时隐藏整窗，避免为了等动画而延迟程序启动。
       await launchApp(app.id);
+      const reduceMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const feedbackMs = reduceMotion ? 0 : 170;
+      const remaining = feedbackMs - (performance.now() - startedAt);
+      if (remaining > 0) {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, remaining);
+        });
+      }
       const now = Date.now();
       setSettings((previous) => ({
         ...previous,

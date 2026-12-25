@@ -353,15 +353,44 @@ async function main() {
       '搜索结果应为 Figma',
     );
     await page.keyboard.press('Enter');
+    const launchIcon = page.locator('.tile-slot.is-launching .tile-icon-wrap').first();
+    await launchIcon.waitFor({ timeout: 900 });
+    const launchFeedback = await launchIcon.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { name: style.animationName, duration: style.animationDuration };
+    });
+    ok(
+      launchFeedback.name.includes('launch-feedback') && Number.parseFloat(launchFeedback.duration) <= 0.2,
+      `点击应用后应先播放一次短促的启动反馈动画（${JSON.stringify(launchFeedback)}）`,
+    );
     await page.locator('.toast').filter({ hasText: '已启动「Figma」' }).waitFor();
     checks += 1;
     await waitForSettings(page, (s) => s.usage['demo-figma']?.count === 1, 'Figma 使用计数保存');
     ok(true, '启动后使用计数应写入持久化状态');
 
+
     // Esc 清空搜索，回到分页视图
     await page.keyboard.press('Escape');
     await page.locator('.pages-slide.is-active .launcher-grid').waitFor();
     ok((await page.locator('.search-view').count()) === 0, 'Esc 应清空搜索并返回分页视图');
+    // 点击兜底：模拟浏览器/WebView 没有补发 click 事件，仅 pointerdown→pointerup 也应启动。
+    await page.locator('[data-tile-id="demo-notes"]').evaluate((tile) => {
+      const rect = tile.getBoundingClientRect();
+      const base = {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 77,
+        pointerType: 'mouse',
+        button: 0,
+        isPrimary: true,
+        clientX: rect.left + rect.width / 2,
+        clientY: rect.top + rect.height / 2,
+      };
+      tile.dispatchEvent(new PointerEvent('pointerdown', { ...base, buttons: 1 }));
+      tile.dispatchEvent(new PointerEvent('pointerup', { ...base, buttons: 0 }));
+    });
+    await page.locator('.toast').filter({ hasText: '已启动「备忘录」' }).waitFor();
+    ok(true, '即使 WebView 未补发 click 事件，pointerup 也应在同一应用上触发启动');
 
     // 拖动浮层 + Esc 取消：不改变顺序、不误启动、不隐藏窗口
     const orderBeforeCancel = await page

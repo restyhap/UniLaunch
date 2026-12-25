@@ -234,6 +234,13 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`.tile` 默认 `cursor: default`，移除 `is-draggable` 的手型光标；根节点 `is-dragging-item`（拖动超过 5px 后）下 `.app`、所有 `.tile` 统一 `cursor: grabbing`，松手/Esc 恢复普通箭头。悬停热区改为 `.tile-slot:hover`（整格），排除拖动中的悬停动画；进入 `130ms ease-out`、离开 `110ms ease-out`（原 220ms 回弹），`--motion-hover=130ms`、`--motion-hover-out=110ms`。编辑模式与 reduced-motion 选择器同步更新。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **117/117**（新增悬停 130ms/普通箭头、跨应用即时切换、拖动才 grabbing、取消恢复 default 断言）；`npx tauri build` 成功；DMG `UniLaunch_0.3.6_aarch64.dmg`（3,104,615 bytes，SHA-256 `b8a04a3edda6861e152e331ace15f2445705b1ee566f3f2b5357ba9c587e0d8d`），`hdiutil verify` VALID；版本升至 **0.3.6**。
 
+### 4.2.22 图标统一、点击可靠性与启动反馈（0.3.7）
+
+- **图标大小不一（常年电话/密码）**：实测 `Phone.app` 图标 alpha 可见包围盒为 192×192（100%），`Passwords.app` 为约 160×159（83.3%），并排显示电话明显比密码大。Rust 图标缓存新增 `normalize_icon_file`：解码 PNG 为 RGBA，按 alpha>16 求包围盒，按最长边缩放到 160px（192 画布 83.3%）并居中，alpha 预乘双线性采样后写回 PNG；`_icon_normalize_revision=v1` 标记保证旧缓存首次升级归一化一次、之后只处理新生成/过期图标。Rust 新增单测验证全画布与带内边距图标归一化后最长边同为 160、中心 95.5；真机缓存回读：Phone bbox=(16,16)-(175,175) 0.833、Passwords bbox=(16,16)-(174,175) 0.833，中心一致。
+- **点击应用偶发失效**：`LauncherGrid` 的 `beginPointerDrag` 不再在 pointerdown 立即读全部格位布局或 `setPointerCapture`，仅记录起点；移动超过 5px 确认拖动后才采集原始格位、计算布局静态抓取偏移并捕获指针。window 捕获阶段 pointerup 对同一图块上的普通左键（含搜索/不可拖动图块）直接 `onActivate` 并拦截补发 click 防重复；Cmd/Ctrl 多选仍走 click 避免与 Mac Ctrl+点击右键菜单冲突；右键/拖动/Esc 保持原逻辑；`acceptFirstMouse` 与 `launchBusyRef` 继续生效。E2E 新增“仅派发 pointerdown→pointerup、无 click”启动断言。
+- **启动反馈与顺序**：用户建议“有反馈后再关闭并打开程序”方向合理，但若串行等待动画会额外增加打开延迟。实现改为并行：点击即播放 `launch-feedback` 170ms 一次性下压→弹起+扩散光晕，同时调用 `launchApp`；等待达到最短反馈时长后更新使用统计并 `dismissLauncher()` 隐藏淡出；启动失败不隐藏并提示；`prefers-reduced-motion` 跳过等待。E2E 断言启动时 `.tile-slot.is-launching .tile-icon-wrap` 动画名为 `launch-feedback` 且时长≤0.2s。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **43/43**；E2E **119/119**；`npx tauri build` 成功；DMG `UniLaunch_0.3.7_aarch64.dmg`（3,112,506 bytes，SHA-256 `508650da73766606934e61fb5a98cdad5e3b33233f42241b861210629462c748`），`hdiutil verify` VALID；版本升至 **0.3.7**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

@@ -68,6 +68,8 @@ type SideMode = 'before' | 'after';
 interface DragSession {
   pointerId: number;
   source: GridEntry;
+  /** 当前视图是否允许拖动；false 时仍保留普通点击兜底。 */
+  canDrag: boolean;
   startX: number;
   startY: number;
   lastX: number;
@@ -96,6 +98,8 @@ type PointerLike = {
   clientX: number;
   clientY: number;
   preventDefault: () => void;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
 };
 
 const DRAG_START_THRESHOLD = 5;
@@ -368,32 +372,17 @@ export function LauncherGrid({
     entry: GridEntry,
     canDrag: boolean,
   ): void => {
-    if (!canDrag || event.button !== 0) {
+    if (event.button !== 0) {
       return;
     }
     suppressClickRef.current = false;
-    const iconElement = event.currentTarget.querySelector<HTMLElement>('.tile-icon-wrap');
-    const iconRect = iconElement?.getBoundingClientRect();
-    const slotRects = new Map<string, { left: number; top: number; width: number; height: number }>();
-    const grid = gridRef.current;
-    if (grid) {
-      const gridRect = grid.getBoundingClientRect();
-      grid.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((slot) => {
-        const id = slot.dataset.slotId;
-        if (!id) return;
-        // 用布局偏移量（offsetLeft/Top）而非受 FLIP transform 影响的 getBoundingClientRect，
-        // 保证上一次动画尚未结束时捕获到的格位仍是最终静态坐标。
-        slotRects.set(id, {
-          left: gridRect.left + (slot.offsetLeft - grid.offsetLeft),
-          top: gridRect.top + (slot.offsetTop - grid.offsetTop),
-          width: slot.offsetWidth,
-          height: slot.offsetHeight,
-        });
-      });
-    }
+    // 关键：按下时只记录起点，不读布局、不抢占 pointer capture。
+    // 普通点击由 pointerup 直接触发，避免 WebKit 在 capture/release 后偶发不派发 click；
+    // 只有移动超过阈值、确认进入拖动时才计算格位并捕获指针，降低点击失效与首按负担。
     dragRef.current = {
       pointerId: event.pointerId,
       source: entry,
+      canDrag,
       startX: event.clientX,
       startY: event.clientY,
       lastX: event.clientX,
@@ -408,15 +397,10 @@ export function LauncherGrid({
       combineArmedTargetId: null,
       combineTimer: null,
       dragElement: event.currentTarget,
-      grabOffsetX: iconRect ? event.clientX - (iconRect.left + iconRect.width / 2) : 0,
-      grabOffsetY: iconRect ? event.clientY - (iconRect.top + iconRect.height / 2) : 0,
-      slotRects,
+      grabOffsetX: 0,
+      grabOffsetY: 0,
+      slotRects: new Map(),
     };
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // 某些内嵌 WebView 可能不支持 pointer capture；window 坐标仍可兜底。
-    }
   };
 
   const movePointerDrag = (event: PointerLike): void => {
@@ -429,10 +413,41 @@ export function LauncherGrid({
     if (!drag.active) {
       const dx = event.clientX - drag.startX;
       const dy = event.clientY - drag.startY;
-      if (Math.hypot(dx, dy) < DRAG_START_THRESHOLD) {
+      if (Math.hypot(dx, dy) < DRAG_START_THRESHOLD || !drag.canDrag) {
         return;
       }
       drag.active = true;
+      // 真正进入拖动后再采集原始格位与抓取偏移，并延迟到此刻才捕获指针。
+      const iconElement = drag.dragElement?.querySelector<HTMLElement>('.tile-icon-wrap');
+      if (iconElement && drag.dragElement) {
+        // 用布局偏移计算静态图标中心，忽略 hover 的 translate/scale，避免抓取偏移随动画漂移。
+        const tileRect = drag.dragElement.getBoundingClientRect();
+        const iconLeft = tileRect.left + iconElement.offsetLeft;
+        const iconTop = tileRect.top + iconElement.offsetTop;
+        drag.grabOffsetX = drag.startX - (iconLeft + iconElement.offsetWidth / 2);
+        drag.grabOffsetY = drag.startY - (iconTop + iconElement.offsetHeight / 2);
+      }
+      const grid = gridRef.current;
+      if (grid) {
+        const gridRect = grid.getBoundingClientRect();
+        grid.querySelectorAll<HTMLElement>('.tile-slot[data-slot-id]').forEach((slot) => {
+          const id = slot.dataset.slotId;
+          if (!id) return;
+          // 用布局偏移量（offsetLeft/Top）而非受 FLIP transform 影响的 getBoundingClientRect，
+          // 保证上一次动画尚未结束时捕获到的格位仍是最终静态坐标。
+          drag.slotRects.set(id, {
+            left: gridRect.left + (slot.offsetLeft - grid.offsetLeft),
+            top: gridRect.top + (slot.offsetTop - grid.offsetTop),
+            width: slot.offsetWidth,
+            height: slot.offsetHeight,
+          });
+        });
+      }
+      try {
+        drag.dragElement?.setPointerCapture(drag.pointerId);
+      } catch {
+        // 某些内嵌 WebView 可能不支持 pointer capture；window 坐标仍可兜底。
+      }
       suppressClickRef.current = true;
       setGhostEntry(drag.source);
       onDragStart(drag.source);
@@ -603,6 +618,20 @@ export function LauncherGrid({
       // 忽略未捕获的 pointerId。
     }
     if (!drag.active) {
+      if (
+        commit &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        drag.dragElement &&
+        document.elementFromPoint(event.clientX, event.clientY)?.closest('.tile[data-tile-id]') ===
+          drag.dragElement
+      ) {
+        // 在 pointerup 直接完成普通左键单击启动，随后拦截可能补发的 click，保证只触发一次。
+        // 不依赖 WebKit 的 click 合成，解决 pointer capture / 焦点切换导致的偶发点击失效；
+        // 带 Cmd/Ctrl 的多选点击继续走 click 事件，避免与 Mac 上 Ctrl+点击的右键菜单冲突。
+        suppressClickRef.current = true;
+        onActivate(drag.source);
+      }
       return;
     }
     event.preventDefault();

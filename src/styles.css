@@ -1644,18 +1644,31 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-.tile-slot.is-launching .tile-icon-wrap {
-  animation: launch-pulse 0.55s ease-in-out infinite alternate;
+/* 点击应用后的确定反馈：轻微下压 → 弹起并带一圈扩散光晕；160–180ms 内完成，
+   前端等待这段反馈结束再关闭整窗，窗口打开与退场并行，不会额外拖慢启动。 */
+.tile-slot.is-launching {
+  z-index: 2;
 }
 
-@keyframes launch-pulse {
-  from {
-    transform: scale(1);
-    filter: brightness(1);
+.tile-slot.is-launching .tile-icon-wrap {
+  animation: launch-feedback 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes launch-feedback {
+  0% {
+    transform: scale(0.94);
+    filter: brightness(1.05);
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.46);
   }
-  to {
-    transform: scale(1.07);
-    filter: brightness(1.1);
+  55% {
+    transform: translateY(-3px) scale(1.075);
+    filter: brightness(1.14);
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.24);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    filter: brightness(1);
+    box-shadow: 0 0 0 10px rgba(255, 255, 255, 0);
   }
 }
 
