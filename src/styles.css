@@ -2977,6 +2977,12 @@ select:focus-visible {
   border-color: color-mix(in srgb, var(--danger) 26%, transparent);
 }
 
+.modal-icon.is-warning {
+  color: var(--status-warn);
+  background: color-mix(in srgb, var(--status-warn) 14%, transparent);
+  border-color: color-mix(in srgb, var(--status-warn) 30%, transparent);
+}
+
 .modal-title {
   margin: 0;
   font-size: 18px;
@@ -2989,6 +2995,12 @@ select:focus-visible {
   font-size: 13px;
   line-height: 1.6;
   color: var(--text-muted);
+}
+
+.modal-desc.is-hint {
+  margin-top: -8px;
+  font-size: 12px;
+  color: var(--text-faint);
 }
 
 .text-input {

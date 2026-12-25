@@ -49,6 +49,8 @@ struct RuntimeState {
     app: Option<AppHandle>,
     enabled: bool,
     started: bool,
+    /// 当前监听器启动时辅助功能权限是否已授予；用于授权变化后自动重挂监听。
+    last_trusted: bool,
     detectors: HashMap<u64, PinchDetector>,
     frames_seen: u64,
     last_error: Option<String>,
@@ -75,6 +77,7 @@ fn runtime() -> &'static Mutex<RuntimeState> {
             app: None,
             enabled: false,
             started: false,
+            last_trusted: false,
             detectors: HashMap::new(),
             frames_seen: 0,
             last_error: None,
@@ -208,12 +211,16 @@ fn start_listener() -> Result<(), String> {
     let mut state = lock_runtime();
     if code == 0 {
         state.started = true;
+        // 在持有权限时注册的监听器，授权被撤销后可能收不到帧；记录启动时的授权状态，
+        // 后续 status() 轮询发现 false→true 时重新注册设备。
+        state.last_trusted = unsafe { ul_gesture_permission_status() } == 1;
         state.last_error = None;
         state.frames_seen = 0;
         state.detectors.clear();
         Ok(())
     } else {
         state.started = false;
+        state.last_trusted = false;
         let message = error_for_code(code);
         state.last_error = Some(message.clone());
         Err(message)
@@ -225,6 +232,7 @@ fn stop_listener() {
     {
         let mut state = lock_runtime();
         state.started = false;
+        state.last_trusted = false;
         state.detectors.clear();
     }
     // 先改状态再调用 C 停止：即使 stop 期间还有一帧在途，回调也会直接返回。
@@ -308,7 +316,61 @@ pub fn set_enabled(app: &AppHandle, enabled: bool) -> Result<GestureStatus, Stri
     Ok(status())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PermissionSyncAction {
+    None,
+    MarkDistrusted,
+    RestartListener,
+}
+
+/// 权限从未授予变为已授予时，仅重新注册监听器；撤销时只更新标记。
+fn permission_sync_action(
+    enabled: bool,
+    started: bool,
+    last_trusted: bool,
+    trusted_now: bool,
+) -> PermissionSyncAction {
+    if !enabled || !started {
+        return PermissionSyncAction::None;
+    }
+    match (last_trusted, trusted_now) {
+        (false, true) => PermissionSyncAction::RestartListener,
+        (true, false) => PermissionSyncAction::MarkDistrusted,
+        _ => PermissionSyncAction::None,
+    }
+}
+
+/// 用户在系统设置中更改辅助功能授权后（尤其撤销旧 ad-hoc 授权再添加当前应用），
+/// 当前监听器可能是在未授权时注册的，帧不会恢复；这里自动重挂一次。
+fn sync_listener_with_permission() {
+    let trusted_now = unsafe { ul_gesture_permission_status() } == 1;
+    let action = {
+        let state = lock_runtime();
+        permission_sync_action(state.enabled, state.started, state.last_trusted, trusted_now)
+    };
+    if action == PermissionSyncAction::None {
+        return;
+    }
+    let _control = lock_control();
+    let (enabled, started, last_trusted) = {
+        let state = lock_runtime();
+        (state.enabled, state.started, state.last_trusted)
+    };
+    match permission_sync_action(enabled, started, last_trusted, trusted_now) {
+        PermissionSyncAction::RestartListener => {
+            eprintln!("[unilaunch][gesture] 检测到辅助功能已授权，重新注册触控板监听");
+            stop_listener();
+            let _ = start_listener();
+        }
+        PermissionSyncAction::MarkDistrusted => {
+            lock_runtime().last_trusted = false;
+        }
+        PermissionSyncAction::None => {}
+    }
+}
+
 pub fn status() -> GestureStatus {
+    sync_listener_with_permission();
     let _control = lock_control();
     let available = unsafe { ul_gesture_available() } == 1;
     let permission = if !available {
@@ -363,11 +425,12 @@ pub fn request_permission() -> Result<GestureStatus, String> {
     let trusted = unsafe { ul_gesture_permission_status() } == 1;
     if trusted {
         let _control = lock_control();
-        let should_start = {
+        let should_restart = {
             let state = lock_runtime();
-            state.enabled && !state.started
+            state.enabled && (!state.started || !state.last_trusted)
         };
-        if should_start {
+        if should_restart {
+            stop_listener();
             let _ = start_listener();
         }
     }
@@ -426,5 +489,42 @@ pub fn on_app_exit() {
                 eprintln!("[unilaunch] 退出时恢复系统默认四指手势失败：{err}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permission_grant_restarts_listener_only_when_enabled_and_started() {
+        assert_eq!(
+            permission_sync_action(true, true, false, true),
+            PermissionSyncAction::RestartListener
+        );
+        assert_eq!(
+            permission_sync_action(false, true, false, true),
+            PermissionSyncAction::None
+        );
+        assert_eq!(
+            permission_sync_action(true, false, false, true),
+            PermissionSyncAction::None
+        );
+        assert_eq!(
+            permission_sync_action(true, true, true, true),
+            PermissionSyncAction::None
+        );
+    }
+
+    #[test]
+    fn permission_revoke_marks_distrusted_without_restart() {
+        assert_eq!(
+            permission_sync_action(true, true, true, false),
+            PermissionSyncAction::MarkDistrusted
+        );
+        assert_eq!(
+            permission_sync_action(true, true, false, false),
+            PermissionSyncAction::None
+        );
     }
 }

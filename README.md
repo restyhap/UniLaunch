@@ -5,10 +5,10 @@
 
 | | |
 |---|---|
-| **当前版本** | 0.3.13 |
+| **当前版本** | 0.3.15 |
 | **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听、运行期间自动屏蔽系统默认手势、退出自动恢复） |
 | **代码支持平台** | macOS / Windows / Linux（后两者已实现扫描/启动逻辑，尚未在真机编译验证，见「跨平台支持与限制」） |
-| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.13_aarch64.dmg` |
+| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.15_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
 > LaunchOS 原生体验对照、逐项优缺点与改进路线见 [`LAUNCHOS-COMPARISON.md`](./LAUNCHOS-COMPARISON.md)。
@@ -27,7 +27,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 ### 1.2 与 LaunchOS 的能力对照
 
-| 能力 | LaunchOS（原型） | UniLaunch 0.3.13 |
+| 能力 | LaunchOS（原型） | UniLaunch 0.3.15 |
 |---|---|---|
 | 全屏应用网格 + 毛玻璃壁纸 | 有 | 有（4 套壁纸含透明磨砂 / 磨砂强度可调 / 深浅主题） |
 | 顶部搜索 | 有 | 有；支持重命名、去重音、结果按前缀 > 词首 > 包含排序，命中文件夹内应用并显示来源角标 |
@@ -250,22 +250,22 @@ macOS 产物：
 
 ```text
 src-tauri/target/release/bundle/macos/UniLaunch.app
-src-tauri/target/release/bundle/dmg/UniLaunch_0.3.13_aarch64.dmg
+src-tauri/target/release/bundle/dmg/UniLaunch_0.3.15_aarch64.dmg
 ```
 
-> 安装包是**本机 arm64 构建 + ad-hoc 签名**，未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
+> 安装包是**本机 arm64 构建 + Apple Development 本地签名**（`signingIdentity` 为证书 SHA-1，稳定 TCC 指定要求），未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
 
 ### 4.2.1 启用四指手势（macOS）
 
 > **前提：UniLaunch 必须保持运行**（关闭窗口只会隐藏到托盘/菜单栏，`⌘Q` 或托盘菜单「退出」才会退出）。应用未运行时四指手势不会触发 UniLaunch。
 
-1. 打开 UniLaunch；若检测到尚未授权辅助功能，启动时会自动弹出一次系统授权提示。在提示中打开系统设置 →「隐私与安全性 → 辅助功能」打开 **UniLaunch** 的开关（macOS 27.3 及以后版本显示为「设备控制与数据访问」）；也可在设置 →「触控板手势」中点击「授权辅助功能」。
+1. 打开 UniLaunch；若检测到尚未授权辅助功能，启动时会弹出权限弹窗。点击「去设置」后启动台会自动隐藏并打开系统设置对应页面（「隐私与安全性 → 辅助功能」，macOS 27.3+ 为「设备控制与数据访问」）；打开 **UniLaunch** 的开关后弹窗会自动消失，监听器自动重挂。也可在设置 →「触控板手势」中点击「授权辅助功能」。
 2. 回到 UniLaunch 设置点击「重新检测」，状态应变为「运行中 · N 个触控板设备」。
 3. **系统默认手势会被自动屏蔽（仅 UniLaunch 运行期间）**：四指手势开启期间（启动应用或重新打开开关），UniLaunch 会自动备份并关闭系统「App（四指捏拢）」与「显示桌面（四指张开）」，同时更新内核手势属性并短暂重启 Dock，设置页显示「已接管四指手势……默认手势已关闭」。退出 UniLaunch 时会按快照自动恢复系统默认四指手势；若自动接管失败，黄色警告卡片提供「重新接管四指手势 / 打开触控板设置」手动兜底。
 4. 在任意界面或桌面：**四指收缩（捏合）显示并聚焦 UniLaunch**。**张开隐藏目前暂未启用**（张开不会触发任何动作，系统默认的显示桌面也已被屏蔽）。隐藏界面可点击启动台空白处、按 `Esc`、使用 `Option+Space`/托盘。
 5. 点击应用图块：打开应用；若应用已在运行则切换到它，随后 UniLaunch 按「启动后隐藏启动台」设置收起。
 6. 若想恢复系统默认四指手势：退出 UniLaunch（⌘Q / 托盘退出，会自动按快照恢复接管前的系统设置），或点击设置中的「恢复系统默认」，或把 UniLaunch 的「四指捏合手势」开关关掉。
-7. 若手势无反应：确认 UniLaunch 正在运行、开关开启、辅助功能已授权、系统默认手势已被接管（设置页显示「已接管」），然后点击「重新检测」。当前安装包是 ad-hoc 签名，重新编译/替换 `.app` 后系统可能把它当成新的应用，需要先移除旧授权条目再加入新包。
+7. 若手势无反应：确认 UniLaunch 正在运行、开关开启、辅助功能已授权、系统默认手势已被接管（设置页显示「已接管」）。0.3.14 起使用 Apple Development 稳定签名；从旧 ad-hoc 版本首次升级时仍需在「辅助功能」中移除旧 UniLaunch 条目并重新加入当前 `/Applications/UniLaunch.app`，之后同证书版本升级可复用授权，授权变化后监听器会自动重挂。
 
 > 说明：本功能读取 `MultitouchSupport.framework` 的原始触点，属于 macOS 私有接口；无法上架 Mac App Store，未来系统升级可能改变该接口。监听失败时只影响手势，热键、托盘与启动台主体功能不受影响。运行 `UNILAUNCH_GESTURE_DEBUG=1 ./UniLaunch.app/Contents/MacOS/unilaunch` 可在终端看到「帧数 / 触点数 / 方向」调试日志（不包含触点坐标）。
 
@@ -294,9 +294,9 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复/磨砂背景渐层与霜纹/文件夹内部排序不重播展开动画/壁纸移除石墨并支持透明磨砂，共 109 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 109/109 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 41 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项、macOS 应用本地化名称与第三方默认名保护 3 项 | 42/42 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
-| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.26 MiB，`UniLaunch_0.3.13_aarch64.dmg` 3.00 MiB |
-| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `26cfb03952fe18eacfde1506acfce8d903582a907cd276bfbc2f5351d7b77cbe` |
-| `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
+| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.28 MiB，`UniLaunch_0.3.15_aarch64.dmg` 3.02 MiB |
+| `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `f9a781a964dff3e92bda6874f100e5e40a4843ad218bc13a16d9abc2fd0d9200` |
+| `codesign -dv` | 签名状态 | Apple Development（稳定 TCC 要求）；`CFBundleIdentifier=com.unilaunch.desktop`，arm64；DMG 也已签名 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |
 
 E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启动 Figma → 使用计数持久化 → Esc 清空 → 第 2 页 → 打开「实用工具」文件夹（7 项）→ 焦点自动落在首项 → 方向键移动 → Esc 返回并还原焦点 → ⌘K/方向键/Enter 启动 → PageDown/PageUp 翻页并还原焦点 → 右键菜单 → 重命名并全选 → 刷新后保留 → 搜索新名称 → 隐藏与撤销 → 整理模式拖放排序（Figma 拖到 Firefox 后）→ 整理模式 × 隐藏/撤销 → 设置开关/壁纸/主题/图标大小 → 每行应用数步进器（自动 8 → 5 → 恢复自动 → 10 且图标自动缩放）→ 每列应用数步进器（8 行）→ 排序方式 → Esc 关闭焦点还原 → 刷新后持久化检查 → 点击空白处触发隐藏（预览事件）且点击应用图块不触发空白隐藏。
@@ -337,7 +337,7 @@ E2E 覆盖的具体路径：首屏 8×6 / 2 页 → 搜索 "fig" 并 Enter 启�
 - **空白点击隐藏**：已在 E2E 验证点击空白会调用隐藏窗口、点击图块不会；真实 Tauri 窗口中的点击空白隐藏未由人工再次验收（`hide_window` 路径此前已用于启动应用后自动隐藏）。点击顶栏空白或底栏空白不触发隐藏，仅主体内容区空白与滚动区域空白触发。
 - **应用必须保持运行**：四指手势依赖 UniLaunch 常驻（窗口隐藏到托盘仍有效）；退出应用或重启电脑后需重新打开 UniLaunch 才能响应手势。本版本未包含登录时自动启动。正常退出时会自动恢复系统默认四指手势（0.3.0 已实测）；强制结束进程不会触发恢复。
 - **触控板手势的系统风险**：依赖私有 `MultitouchSupport.framework`，不可上架 Mac App Store；macOS 未来版本（例如 27.3 beta 已有社区报告第三方 App 读取内置触控板异常）若变更框架或 TCC 策略，手势可能失效。失效时热键/托盘仍可用，设置页会显示不支持或未运行。
-- **辅助功能授权**：ad-hoc 签名重新构建/替换 `.app` 后需要重新授权；当前未验证 macOS 27.3+ 的「设备控制与数据访问」新授权面板的实际行为（说明文案已按 LaunchOS 官方 FAQ 提示）。
+- **辅助功能授权**：0.3.14 起使用 Apple Development 稳定签名，同一证书构建升级可复用授权；从 ad-hoc 版本首次切换签名需重新添加一次 `/Applications/UniLaunch.app`。未验证 macOS 27.3+「设备控制与数据访问」新面板的实际行为。
 
 ---
 

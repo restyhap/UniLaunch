@@ -295,6 +295,20 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **范围**：0.3.13 汇总 0.3.12 悬停焦点环修复 + 0.3.13 应用焦点框内缩、四指灵敏度调优、DMG 拖拽替换修复（安装镜像监听自动退出、自定义背景与固定布局）。
 - **最终验证**：`npm run typecheck` 0 error；Vitest 78/78；Rust 46/46；E2E 126/126；`npx tauri build` 成功；`.app` 通过 `codesign --verify --deep --strict`；DMG `UniLaunch_0.3.13_aarch64.dmg`（3,143,107 bytes，SHA-256 `26cfb03952fe18eacfde1506acfce8d903582a907cd276bfbc2f5351d7b77cbe`）通过 `hdiutil verify`；挂载确认 `UniLaunch.app` 版本 0.3.13、`Applications -> /Applications` 与 660×400 `.background/dmg-background.png` 存在。实机端到端已验：0.3.12 运行中挂载 DMG 自动退出、恢复四指手势后拖入 Applications 替换成功并重启。发布目标：GitHub `restyhap/UniLaunch`、Gitee `restyhap/UniLaunch`，tag `v0.3.13`。
 
+### 4.2.32 四指手势无法激活：ad-hoc 签名导致辅助功能授权失效（0.3.14，本地未发布）
+
+- **取证**：`/Library/Application Support/com.apple.TCC/TCC.db` 中 `kTCCServiceAccessibility|com.unilaunch.desktop` 的 `auth_value=2`，但 `csreq` 内嵌旧 ad-hoc cdhash `c90cd213f1ca3e05a565c47a8953638e2e562c57`；已安装 0.3.13 实际 designated cdhash 为 `26f15d8f9d2438b742a2f3a1f284e08b2e837da6`，macOS 因此不再把当前构建视为已授权（`AXIsProcessTrusted=false`），四指监听无法激活界面。
+- **根因**：每次 `tauri build` 使用 `signingIdentity: "-"`（ad-hoc）都会改变 cdhash，而 TCC 记录绑定旧 cdhash；用户必须删除旧条目再重新添加当前 `.app`，每次升级都会复发。
+- **修复 1（稳定签名）**：本机存在有效 `Apple Development: restyhap@hotmail.com (R5WRT42QS6)` 证书；`src-tauri/tauri.conf.json` 的 `bundle.macOS.signingIdentity` 改为证书 SHA-1 `430E8DA2738A81033B6404B275B7F61F95E4BC93`。`npx tauri build` 日志确认 `.app` 与 `.dmg` 均按该身份签名；`codesign -d -r-` 指定要求为 `identifier "com.unilaunch.desktop" and anchor apple generic and certificate leaf[subject.CN] = "Apple Development: ..." ...`（TeamIdentifier `VM77YK28CD`），不再绑定 cdhash，后续同证书构建可复用同一条 TCC 授权。未使用 Developer ID、未公证；从旧 ad-hoc 版本切到新签名需用户手动在辅助功能里移除旧条目并加入当前 `/Applications/UniLaunch.app` 一次（无法由程序代替系统授权）。
+- **修复 2（授权后自动重挂监听）**：`gesture/macos.rs` 的 `RuntimeState` 记录 `last_trusted`；`status()` 调用 `sync_listener_with_permission()`，未授权时启动的监听器在授权变为 granted 后自动 `stop_listener()/start_listener()` 重新注册设备，撤销时只标记；新增 `permission_sync_action` 2 项单测。`App.tsx` 在未授权且设置抽屉关闭时每 2 秒轻量轮询状态，授权后无需重启或重新打开设置。
+- **验证**：typecheck 0；Vitest 78/78；Rust **48/48**；E2E 126/126；`npx tauri build` 成功；`.app` 与 DMG 均通过 `codesign --verify --deep --strict`，签名身份读回 Apple Development；DMG `UniLaunch_0.3.14_aarch64.dmg`（3,165,403 bytes，SHA-256 `c05d126267a60f7cf5296b1b916506d415d0fcc1146cdc39b1ef4bf21e424a5f`）`hdiutil verify` VALID；挂载确认版本 0.3.14、`Applications -> /Applications`、660×400 背景与 DMG 内 `.app` 签名通过；运行中挂载 DMG 会自动退出并被重启成功。**物理四指手势在用户重新授权当前应用后仍需真人验收**；本地构建未发布（已发布最新版仍为 0.3.13）。
+
+### 4.2.33 首次启动权限弹窗与「去设置」隐藏启动台（0.3.15，本地未发布）
+
+- **需求**：初次启动检测辅助功能权限；未授权显示独立弹窗；点击「去设置」先隐藏 UniLaunch 界面，再打开对应的系统辅助功能设置页；授权后提示自动隐藏。
+- **实现**：`PermissionDialog.tsx`（`role=alertdialog`，默认聚焦「去设置」，Tab 在两按钮间循环，Esc/遮罩/「稍后」关闭；9 种语言新增 `permission.*` 文案）；`App.tsx` 启动读取权限后由 `shouldPromptGesturePermission` 判定是否弹窗，`shouldDismissGesturePermissionPrompt` 在权限 granted 或关闭手势时自动收起；移除原启动权限 Toast。Rust `open_gesture_settings` 改为先 `hide_main_window(&app)`（保留正常退场动画与托盘/手势常驻）再 `gesture::open_privacy_settings()` 打开系统设置；`request_gesture_permission` 不再降层窗口；窗口重新显示/focus 时同步权限状态。
+- **验证**：typecheck 0；Vitest **80/80**（新增 `gesturePermission.test.ts` 2 项弹窗判定用例）；Rust 48/48；E2E 126/126；`npx tauri build` 成功；`.app` 与 DMG 通过 codesign；DMG `UniLaunch_0.3.15_aarch64.dmg`（3,167,692 bytes，SHA-256 `f9a781a964dff3e92bda6874f100e5e40a4843ad218bc13a16d9abc2fd0d9200`）`hdiutil verify` VALID。实机无权限启动：截图确认权限弹窗正确显示在启动台上方；AppleScript 触发「去设置」后，UniLaunch 窗口隐藏（on-screen 无 UniLaunch 窗口、进程仍在），前台切换到系统设置并直接定位到「设备控制与数据访问」权限列表（UniLaunch 开关待用户开启）。授权后自动隐藏/重挂逻辑由单测与状态同步实现覆盖；本轮未代替用户开启系统权限。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

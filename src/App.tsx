@@ -59,6 +59,7 @@ import type { CatalogView, ShelfItem } from './lib/catalog';
 import { DEFAULT_SETTINGS } from './lib/defaults';
 import { formatHotkey, modifierKeyLabel } from './lib/format';
 import { effectiveFrostValues } from './lib/frost';
+import { shouldDismissGesturePermissionPrompt, shouldPromptGesturePermission } from './lib/gesturePermission';
 import { computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
@@ -78,6 +79,7 @@ import { DeleteDialog } from './components/DeleteDialog';
 import { FolderNameDialog } from './components/FolderNameDialog';
 import { LauncherGrid } from './components/LauncherGrid';
 import type { DropMode, DropTarget, GridEntry } from './components/LauncherGrid';
+import { PermissionDialog } from './components/PermissionDialog';
 import { RenameDialog } from './components/RenameDialog';
 import { SearchBar } from './components/SearchBar';
 import { SettingsDrawer } from './components/SettingsDrawer';
@@ -204,6 +206,7 @@ export default function App() {
   const [scanning, setScanning] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [gestureStatus, setGestureStatus] = useState<GestureStatus | null>(null);
+  const [permissionDialogOpen, setPermissionDialogOpen] = useState(false);
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
@@ -251,7 +254,7 @@ export default function App() {
   const launchBusyRef = useRef(false);
   const saveErrorShownRef = useRef(false);
   const gestureEnabledRef = useRef(true);
-  const gestureNoticeRef = useRef(false);
+  const gesturePermissionPromptedRef = useRef(false);
   const gestureConflictNoticeRef = useRef(false);
   const wheelRef = useRef(createWheelState());
   const nativeWheelRef = useRef(createNativeWheelState());
@@ -415,6 +418,8 @@ export default function App() {
   useEffect(() => {
     const offShowing = onWindowShowing(() => {
       playWindowAnimation('is-revealing', 230);
+      // 窗口隐藏期间 WKWebView 定时器可能被节流；每次重新显示都同步权限/监听状态。
+      void refreshGestureStatus();
     });
     const offHiding = onWindowHiding(() => {
       if (focusRefreshTimerRef.current !== null) {
@@ -435,7 +440,7 @@ export default function App() {
         focusRefreshTimerRef.current = null;
       }
     };
-  }, []);
+  }, [refreshGestureStatus]);
 
   // 所有壁纸共用同一套质感参数：桌面透出（原生 alpha）与真实高斯模糊半径同步到原生层。
   useEffect(() => {
@@ -485,27 +490,32 @@ export default function App() {
         });
       }
       if (
-        gestureEnabledRef.current &&
-        status.supported &&
-        status.permission !== 'granted' &&
-        !gestureNoticeRef.current
+        !gesturePermissionPromptedRef.current &&
+        shouldPromptGesturePermission(status, {
+          hydrated: true,
+          platform,
+          tauri: isTauriRuntime(),
+          gestureEnabled: gestureEnabledRef.current,
+        })
       ) {
-        gestureNoticeRef.current = true;
-        pushToast({
-          tone: 'info',
-          message: t('toast.gesturePermissionNeeded'),
-          durationMs: 7000,
-          action: {
-            label: t('action.openSettings'),
-            onClick: () => setSettingsOpen(true),
-          },
-        });
+        gesturePermissionPromptedRef.current = true;
+        setPermissionDialogOpen(true);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [hydrated, platform, refreshGestureStatus, pushToast]);
+
+  // 授权完成后自动收起权限弹窗；关闭四指手势时也不再提示。
+  useEffect(() => {
+    if (!permissionDialogOpen) {
+      return;
+    }
+    if (shouldDismissGesturePermissionPrompt(gestureStatus, settings.gestureEnabled)) {
+      setPermissionDialogOpen(false);
+    }
+  }, [permissionDialogOpen, settings.gestureEnabled, gestureStatus]);
 
   // 设置抽屉打开期间轮询手势状态，用户从系统设置授权回来后会即时看到变化。
   useEffect(() => {
@@ -518,6 +528,32 @@ export default function App() {
     }, 1500);
     return () => window.clearInterval(timer);
   }, [settingsOpen, platform, refreshGestureStatus]);
+
+  // 未授权期间保持轻量轮询：用户从系统设置授权/重新添加当前应用后，后端会立即重挂监听器，
+  // 不必等到重新打开设置或重启应用。
+  useEffect(() => {
+    if (
+      !hydrated ||
+      settingsOpen ||
+      platform !== 'macos' ||
+      !isTauriRuntime() ||
+      !settings.gestureEnabled ||
+      gestureStatus?.permission === 'granted'
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refreshGestureStatus();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [
+    hydrated,
+    settingsOpen,
+    platform,
+    settings.gestureEnabled,
+    gestureStatus?.permission,
+    refreshGestureStatus,
+  ]);
 
   // 视口尺寸（驱动网格行列与分页容量）。
   useEffect(() => {
@@ -556,6 +592,7 @@ export default function App() {
         void restoreLauncherWindow().catch((error: unknown) => {
           console.warn('恢复启动台窗口层级失败', error);
         });
+        void refreshGestureStatus();
       }
       if (
         renameTarget !== null ||
@@ -605,7 +642,7 @@ export default function App() {
         focusRefreshTimerRef.current = null;
       }
     };
-  }, [renameTarget, deleteTarget, pendingFolder, settingsOpen]);
+  }, [renameTarget, deleteTarget, pendingFolder, settingsOpen, refreshGestureStatus]);
 
   useEffect(() => {
     if (apps !== null && !initialFocusRef.current) {
@@ -1333,16 +1370,12 @@ export default function App() {
       const status = await requestGesturePermission();
       setGestureStatus(status);
       if (status.permission === 'granted') {
+        setPermissionDialogOpen(false);
         pushToast({ tone: 'success', message: t('toast.permissionGranted') });
         return;
       }
-      // 直接打开系统设置（启动台已先降为普通窗口层级），不再触发会残留的系统授权弹窗。
+      // 后端会先隐藏启动台，再打开系统「辅助功能 / 设备控制与数据访问」设置页。
       await openGestureSettings();
-      pushToast({
-        tone: 'info',
-        message: t('toast.permissionPrompt'),
-        durationMs: 5600,
-      });
     } catch (error) {
       gestureSystemActionAtRef.current = 0;
       pushToast({ tone: 'error', message: t('toast.permissionRequestFailed', { error: formatError(error) }) });
@@ -2672,6 +2705,15 @@ export default function App() {
               appNames={pendingFolder.appNames}
               onCancel={() => setPendingFolder(null)}
               onSave={saveNewFolder}
+            />
+          ) : null}
+
+          {permissionDialogOpen ? (
+            <PermissionDialog
+              onLater={() => setPermissionDialogOpen(false)}
+              onOpenSettings={() => {
+                void handleGestureRequestPermission();
+              }}
             />
           ) : null}
         </>

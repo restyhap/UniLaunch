@@ -266,14 +266,15 @@ fn set_gesture_enabled(app: AppHandle, enabled: bool) -> Result<gesture::Gesture
 }
 
 #[tauri::command]
-fn request_gesture_permission(app: AppHandle) -> Result<gesture::GestureStatus, String> {
-    yield_launcher_for_system_ui(&app);
+fn request_gesture_permission(_app: AppHandle) -> Result<gesture::GestureStatus, String> {
+    // 只检查/重挂监听，不在这里降层窗口；真正打开系统设置时由 open_gesture_settings 隐藏界面。
     gesture::request_permission()
 }
 
 #[tauri::command]
 fn open_gesture_settings(app: AppHandle) -> Result<(), String> {
-    yield_launcher_for_system_ui(&app);
+    // 「去设置」：先隐藏启动台（保留正常隐藏动画与托盘/手势常驻），再打开辅助功能设置页。
+    hide_main_window(&app);
     gesture::open_privacy_settings()
 }
 
