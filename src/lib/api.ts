@@ -98,7 +98,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.3.16',
+    version: '0.3.17',
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
@@ -108,6 +108,25 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     hotkey: 'Alt+Space',
     defaultHotkey: 'Alt+Space',
   };
+}
+
+let previewAutostart = false;
+
+/** 查询系统登录项/LaunchAgent 是否已开启开机自启动。 */
+export async function getAutostartEnabled(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>('autostart_enabled');
+  }
+  return previewAutostart;
+}
+
+/** 开启/关闭开机自启动，返回系统确认后的状态。 */
+export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>('set_autostart_enabled', { enabled });
+  }
+  previewAutostart = enabled;
+  return previewAutostart;
 }
 
 export async function getGestureStatus(): Promise<GestureStatus> {

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   formatError,
+  getAutostartEnabled,
   getGestureStatus,
   getRuntimeInfo,
   hideWindow,
@@ -44,6 +45,7 @@ import {
   restoreSystemGestures,
   revealApp,
   savePersistedState,
+  setAutostartEnabled,
   setFrostedBlur,
   setGestureEnabled,
   setFrostedClarity,
@@ -206,6 +208,8 @@ export default function App() {
   const [scanning, setScanning] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
   const [gestureStatus, setGestureStatus] = useState<GestureStatus | null>(null);
+  const [autostartEnabled, setAutostartEnabledState] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [permissionDialogOpen, setPermissionDialogOpen] = useState(false);
 
   const [query, setQuery] = useState('');
@@ -324,6 +328,26 @@ export default function App() {
       cancelled = true;
     };
   }, [pushToast]);
+
+  // 开机自启动以系统登录项/LaunchAgent 为真源，加载完成后读取一次。
+  useEffect(() => {
+    if (!hydrated) {
+      return;
+    }
+    let cancelled = false;
+    void getAutostartEnabled()
+      .then((enabled) => {
+        if (!cancelled) {
+          setAutostartEnabledState(enabled);
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn('读取开机自启动状态失败', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated]);
 
   // 设置变更后防抖写回本地（Rust 原子写 / 浏览器 localStorage）。
   useEffect(() => {
@@ -1319,6 +1343,30 @@ export default function App() {
       await openConfigDir();
     } catch (error) {
       pushToast({ tone: 'error', message: t('toast.configFailed', { error: formatError(error) }) });
+    }
+  }
+
+  async function handleAutostartToggle(enabled: boolean): Promise<void> {
+    if (autostartBusy) {
+      return;
+    }
+    setAutostartBusy(true);
+    try {
+      const next = await setAutostartEnabled(enabled);
+      setAutostartEnabledState(next);
+      pushToast({
+        tone: 'success',
+        message: next ? t('toast.autostartEnabled') : t('toast.autostartDisabled'),
+      });
+    } catch (error) {
+      pushToast({ tone: 'error', message: t('toast.autostartFailed', { error: formatError(error) }) });
+      try {
+        setAutostartEnabledState(await getAutostartEnabled());
+      } catch (refreshError) {
+        console.warn('刷新开机自启动状态失败', refreshError);
+      }
+    } finally {
+      setAutostartBusy(false);
     }
   }
 
@@ -2603,6 +2651,11 @@ export default function App() {
               scanning={scanning}
               onChange={setSettings}
               onHotkeyChange={handleHotkeyChange}
+              autostartEnabled={autostartEnabled}
+              autostartBusy={autostartBusy}
+              onAutostartToggle={(enabled) => {
+                void handleAutostartToggle(enabled);
+              }}
               onRescan={() => {
                 void scanApps({ force: true, announce: true });
               }}

@@ -2136,6 +2136,11 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+.switch:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .select-wrap {
   position: relative;
   display: flex;

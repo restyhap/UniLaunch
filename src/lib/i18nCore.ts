@@ -62,6 +62,7 @@ export type MessageKey =
   | 'sort.recent' | 'sort.frequency' | 'sort.custom'
   | 'settings.launch' | 'hotkey' | 'hotkeyHint' | 'hotkeyDisabled' | 'hotkeyUnavailable'
   | 'hotkeyCurrent' | 'hotkeyRegistering' | 'hideOnLaunch' | 'hideOnLaunchHint'
+  | 'autostart' | 'autostartHint'
   | 'settings.gesture' | 'gesture.enable' | 'gesture.enableHint' | 'gesture.off' | 'gesture.offDetail'
   | 'gesture.detecting' | 'gesture.unsupported' | 'gesture.unsupportedDetail'
   | 'gesture.noPermission' | 'gesture.noPermissionRunning' | 'gesture.noPermissionDetail'
@@ -90,6 +91,7 @@ export type MessageKey =
   | 'toast.gestureRefreshFailed' | 'toast.systemSettingsFailed' | 'toast.takeoverSuccess'
   | 'toast.takeoverConflicts' | 'toast.takeoverFailed' | 'toast.restoreSuccess'
   | 'toast.restoreFailed' | 'toast.trackpadFailed' | 'toast.quitSaveFailed' | 'toast.quitFailed'
+  | 'toast.autostartEnabled' | 'toast.autostartDisabled' | 'toast.autostartFailed'
   | 'toast.builtInFolderNoAdd' | 'toast.addedSingle' | 'toast.addedMany' | 'toast.movedOut'
   | 'api.revealUnsupported' | 'api.settingsUnsupported' | 'api.trackpadUnsupported'
   | 'api.configUnsupported' | 'api.webConfigDir';
@@ -164,6 +166,9 @@ const en: Record<MessageKey, string> = {
   'hotkeyDisabled': 'Disabled', 'hotkeyUnavailable': 'No global hotkey is available; use the tray icon or reopen the app.',
   'hotkeyCurrent': 'Active: {hotkey}', 'hotkeyRegistering': ' · registering…',
   'hideOnLaunch': 'Hide launcher after launch', 'hideOnLaunchHint': 'Collapse automatically after opening an app, like native Launchpad',
+  'autostart': 'Launch at login', 'autostartHint': 'Start in the background when you log in; tray and four-finger gesture stay ready',
+  'toast.autostartEnabled': 'Launch at login enabled', 'toast.autostartDisabled': 'Launch at login disabled',
+  'toast.autostartFailed': 'Could not update launch at login: {error}',
   'settings.gesture': 'Trackpad gesture', 'gesture.enable': 'Four-finger pinch',
   'gesture.enableHint': 'Pinch in with four fingers to show UniLaunch (pinch out hide is not enabled yet). System four-finger defaults are suppressed while on; works everywhere.',
   'gesture.off': 'Off', 'gesture.offDetail': 'When enabled, pinch in with four fingers shows UniLaunch and suppresses system four-finger gestures.',
@@ -375,6 +380,9 @@ const de: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · wird registriert…',
   'hideOnLaunch': 'Launcher nach Start ausblenden',
   'hideOnLaunchHint': 'Nach dem Öffnen einer App automatisch einklappen wie Launchpad',
+  'autostart': 'Beim Anmelden starten', 'autostartHint': 'Beim Anmelden im Hintergrund starten; Tray und Vier-Finger-Geste bleiben verfügbar',
+  'toast.autostartEnabled': 'Autostart beim Anmelden aktiviert', 'toast.autostartDisabled': 'Autostart beim Anmelden deaktiviert',
+  'toast.autostartFailed': 'Autostart beim Anmelden konnte nicht geändert werden: {error}',
   'settings.gesture': 'Trackpad-Geste',
   'gesture.enable': 'Vier-Finger-Zusammenziehen',
   'gesture.enableHint': 'Vier Finger zusammenziehen zeigt UniLaunch (Auseinanderziehen zum Ausblenden noch aus). System-Vier-Finger-Gesten werden deaktiviert; funktioniert überall.',
@@ -594,6 +602,9 @@ const fr: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · enregistrement…',
   'hideOnLaunch': 'Masquer après lancement',
   'hideOnLaunchHint': 'Se replie automatiquement après ouverture d’une app, comme Launchpad',
+  'autostart': 'Lancer à l’ouverture de session', 'autostartHint': 'Démarre en arrière-plan à l’ouverture de session ; barre des menus et geste à quatre doigts disponibles',
+  'toast.autostartEnabled': 'Lancement à l’ouverture de session activé', 'toast.autostartDisabled': 'Lancement à l’ouverture de session désactivé',
+  'toast.autostartFailed': 'Impossible de modifier le lancement à l’ouverture de session : {error}',
   'settings.gesture': 'Geste du trackpad',
   'gesture.enable': 'Pincement à quatre doigts',
   'gesture.enableHint': 'Pincez avec quatre doigts pour afficher UniLaunch (écarter pour masquer pas encore activé). Les gestes système à quatre doigts sont désactivés ; fonctionne partout.',
@@ -813,6 +824,9 @@ const es: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · registrando…',
   'hideOnLaunch': 'Ocultar tras abrir una app',
   'hideOnLaunchHint': 'Se pliega automáticamente al abrir una app, como Launchpad',
+  'autostart': 'Iniciar al iniciar sesión', 'autostartHint': 'Se inicia en segundo plano al iniciar sesión; la barra de menús y el gesto de cuatro dedos siguen disponibles',
+  'toast.autostartEnabled': 'Activado el inicio al iniciar sesión', 'toast.autostartDisabled': 'Desactivado el inicio al iniciar sesión',
+  'toast.autostartFailed': 'No se pudo cambiar el inicio al iniciar sesión: {error}',
   'settings.gesture': 'Gesto del trackpad',
   'gesture.enable': 'Pellizco con cuatro dedos',
   'gesture.enableHint': 'Pellizca con cuatro dedos para mostrar UniLaunch (ocultar separando aún no activado). Los gestos del sistema con cuatro dedos se desactivan; funciona en todas partes.',
@@ -1032,6 +1046,9 @@ const it: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · registrazione…',
   'hideOnLaunch': 'Nascondi dopo l’avvio',
   'hideOnLaunchHint': 'Si richiude automaticamente dopo l’apertura di un’app, come Launchpad',
+  'autostart': 'Avvia al login', 'autostartHint': 'Si avvia in background al login; barra dei menu e gesto a quattro dita restano disponibili',
+  'toast.autostartEnabled': 'Avvio al login attivato', 'toast.autostartDisabled': 'Avvio al login disattivato',
+  'toast.autostartFailed': 'Impossibile modificare l’avvio al login: {error}',
   'settings.gesture': 'Gesto trackpad',
   'gesture.enable': 'Pizzico a quattro dita',
   'gesture.enableHint': 'Pizzica con quattro dita per mostrare UniLaunch (allargare per nascondere non ancora attivo). I gesti di sistema a quattro dita sono disattivati; funziona ovunque.',
@@ -1251,6 +1268,9 @@ const ko: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · 등록 중…',
   'hideOnLaunch': '앱 실행 후 런처 숨기기',
   'hideOnLaunchHint': '앱을 열면 Launchpad처럼 자동으로 접힙니다',
+  'autostart': '로그인 시 자동 실행', 'autostartHint': '로그인하면 백그라운드에서 시작하며 메뉴 막대와 네 손가락 제스처를 계속 사용할 수 있습니다',
+  'toast.autostartEnabled': '로그인 시 자동 실행 켜짐', 'toast.autostartDisabled': '로그인 시 자동 실행 꺼짐',
+  'toast.autostartFailed': '로그인 시 자동 실행을 변경하지 못했습니다: {error}',
   'settings.gesture': '트랙패드 제스처',
   'gesture.enable': '네 손가락 오므리기',
   'gesture.enableHint': '네 손가락을 오므리면 UniLaunch 표시(벌리기 숨김은 아직 비활성). 시스템 네 손가락 제스처를 차단하며 모든 화면에서 작동합니다.',
@@ -1470,6 +1490,9 @@ const ru: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · регистрация…',
   'hideOnLaunch': 'Скрывать после запуска',
   'hideOnLaunchHint': 'Автоматически сворачивать после открытия приложения, как Launchpad',
+  'autostart': 'Запускать при входе', 'autostartHint': 'Запускается в фоне при входе в систему; значок в меню и жест четырёх пальцев остаются доступны',
+  'toast.autostartEnabled': 'Запуск при входе включён', 'toast.autostartDisabled': 'Запуск при входе отключён',
+  'toast.autostartFailed': 'Не удалось изменить запуск при входе: {error}',
   'settings.gesture': 'Жест трекпада',
   'gesture.enable': 'Щипок четырьмя пальцами',
   'gesture.enableHint': 'Сведите четыре пальца, чтобы показать UniLaunch (разведение для скрытия пока отключено). Системные жесты четырьмя пальцами отключаются; работает везде.',
@@ -1689,6 +1712,9 @@ const ptBR: Partial<Record<MessageKey, string>> = {
   'hotkeyRegistering': ' · registrando…',
   'hideOnLaunch': 'Ocultar após abrir um app',
   'hideOnLaunchHint': 'Recolhe automaticamente após abrir um app, como o Launchpad',
+  'autostart': 'Iniciar ao fazer login', 'autostartHint': 'Inicia em segundo plano ao fazer login; a barra de menus e o gesto de quatro dedos continuam disponíveis',
+  'toast.autostartEnabled': 'Início ao fazer login ativado', 'toast.autostartDisabled': 'Início ao fazer login desativado',
+  'toast.autostartFailed': 'Não foi possível alterar o início ao fazer login: {error}',
   'settings.gesture': 'Gesto do trackpad',
   'gesture.enable': 'Pinça com quatro dedos',
   'gesture.enableHint': 'Junte quatro dedos para mostrar o UniLaunch (afastar para ocultar ainda desativado). Os gestos do sistema com quatro dedos são desativados; funciona em todo lugar.',
@@ -1836,6 +1862,9 @@ const zhCN: Record<MessageKey, string> = {
   'hotkeyDisabled': '未启用', 'hotkeyUnavailable': '当前没有可用的全局快捷键；仍可从托盘图标或重新打开应用唤出。',
   'hotkeyCurrent': '当前生效：{hotkey}', 'hotkeyRegistering': ' · 正在注册…',
   'hideOnLaunch': '启动后隐藏启动台', 'hideOnLaunchHint': '像原生 Launchpad 一样，打开应用后自动收起',
+  'autostart': '开机自动启动', 'autostartHint': '登录后在后台启动，托盘与四指手势随时可用',
+  'toast.autostartEnabled': '已开启开机自动启动', 'toast.autostartDisabled': '已关闭开机自动启动',
+  'toast.autostartFailed': '设置开机自动启动失败：{error}',
   'settings.gesture': '触控板手势', 'gesture.enable': '四指捏合手势',
   'gesture.enableHint': '四指收缩显示 UniLaunch（张开隐藏暂未启用）；开启时自动屏蔽系统四指默认手势，所有界面与桌面均生效',
   'gesture.off': '已关闭', 'gesture.offDetail': '开启后四指收缩显示 UniLaunch，并自动屏蔽系统默认四指手势。',

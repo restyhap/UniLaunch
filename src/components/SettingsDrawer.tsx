@@ -43,6 +43,9 @@ interface SettingsDrawerProps {
   scanning: boolean;
   onChange: (updater: (previous: Settings) => Settings) => void;
   onHotkeyChange: (accelerator: string) => Promise<void>;
+  autostartEnabled: boolean;
+  autostartBusy: boolean;
+  onAutostartToggle: (enabled: boolean) => void;
   onRescan: () => void;
   onOpenConfigDir: () => void;
   onQuit: () => void;
@@ -96,9 +99,10 @@ interface SwitchProps {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }
 
-function Switch({ checked, onChange, label }: SwitchProps) {
+function Switch({ checked, onChange, label, disabled = false }: SwitchProps) {
   return (
     <button
       type="button"
@@ -106,6 +110,7 @@ function Switch({ checked, onChange, label }: SwitchProps) {
       aria-checked={checked}
       aria-label={label}
       className={`switch ${checked ? 'is-on' : ''}`}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
     >
       <span className="switch-thumb" aria-hidden="true" />
@@ -130,6 +135,9 @@ export function SettingsDrawer({
   scanning,
   onChange,
   onHotkeyChange,
+  autostartEnabled,
+  autostartBusy,
+  onAutostartToggle,
   onRescan,
   onOpenConfigDir,
   onQuit,
@@ -745,6 +753,19 @@ export function SettingsDrawer({
                 label={t('hideOnLaunch')}
                 checked={settings.hideOnLaunch}
                 onChange={(next) => onChange((previous) => ({ ...previous, hideOnLaunch: next }))}
+              />
+            </div>
+
+            <div className="setting-item is-inline">
+              <div className="setting-meta">
+                <span className="setting-name">{t('autostart')}</span>
+                <span className="setting-hint">{t('autostartHint')}</span>
+              </div>
+              <Switch
+                label={t('autostart')}
+                checked={autostartEnabled}
+                disabled={autostartBusy}
+                onChange={onAutostartToggle}
               />
             </div>
           </section>

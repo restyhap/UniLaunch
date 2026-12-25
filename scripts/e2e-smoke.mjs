@@ -1736,6 +1736,19 @@ async function main() {
     await page.locator('button[aria-label="设置"]').click();
     const settingsDrawer = page.locator('.settings-drawer');
     await settingsDrawer.waitFor();
+    const autostartSwitch = settingsDrawer.getByRole('switch', { name: '开机自动启动' });
+    await autostartSwitch.click();
+    await page.locator('.toast').filter({ hasText: '已开启开机自动启动' }).waitFor();
+    ok(
+      (await autostartSwitch.getAttribute('aria-checked')) === 'true',
+      '设置中的开机自动启动开关应能开启并提示成功',
+    );
+    await autostartSwitch.click();
+    await page.locator('.toast').filter({ hasText: '已关闭开机自动启动' }).waitFor();
+    ok(
+      (await autostartSwitch.getAttribute('aria-checked')) === 'false',
+      '设置中的开机自动启动开关应能关闭并提示成功',
+    );
     const languageSelect = settingsDrawer.locator('select').first();
     const languageValues = await languageSelect.locator('option').evaluateAll((nodes) =>
       nodes.map((node) => ({ value: node.getAttribute('value') ?? '', label: node.textContent ?? '' })),

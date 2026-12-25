@@ -1,6 +1,8 @@
 mod apps;
 mod gesture;
 #[cfg(target_os = "macos")]
+mod dock_activate;
+#[cfg(target_os = "macos")]
 mod installer_watch;
 #[cfg(target_os = "macos")]
 mod wheel_phase;
@@ -13,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 /// 默认唤醒热键：macOS 上 Spotlight 占用 Cmd+Space，这里使用 Option+Space。
@@ -263,6 +266,24 @@ fn gesture_status() -> gesture::GestureStatus {
 #[tauri::command]
 fn set_gesture_enabled(app: AppHandle, enabled: bool) -> Result<gesture::GestureStatus, String> {
     gesture::set_enabled(&app, enabled)
+}
+
+#[tauri::command]
+fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let manager = app.autolaunch();
+    if enabled {
+        manager.enable().map_err(|err| err.to_string())?;
+    } else {
+        manager.disable().map_err(|err| err.to_string())?;
+    }
+    manager.is_enabled().map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -836,6 +857,12 @@ pub fn run() {
             show_main_window(app);
         }))
         .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("UniLaunch")
+                .arg("--autostart")
+                .build(),
+        )
+        .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
@@ -859,6 +886,8 @@ pub fn run() {
             open_config_dir,
             gesture_status,
             set_gesture_enabled,
+            autostart_enabled,
+            set_autostart_enabled,
             request_gesture_permission,
             open_gesture_settings,
             takeover_system_gestures,
@@ -901,10 +930,18 @@ pub fn run() {
                 let _ = handle.set_activation_policy(tauri::ActivationPolicy::Regular);
                 install_app_menu(&handle)?;
                 register_app_bundle();
+                dock_activate::install(handle.clone());
                 installer_watch::watch_for_installer_image(handle.clone());
                 if let Some(window) = app.get_webview_window("main") {
                     apply_launcher_window(&window);
                     install_visual_effect(&window);
+                }
+            }
+            // 登录时由 LaunchAgent 启动（--autostart）只在后台托盘/手势常驻，不主动弹出全屏启动台；
+            // 之后点击 Dock 图标、托盘或按全局热键仍可展开界面。
+            if std::env::args().any(|arg| arg == "--autostart") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
                 }
             }
             Ok(())
@@ -919,14 +956,14 @@ pub fn run() {
         .expect("error while building UniLaunch");
 
     // 正常退出（⌘Q、托盘退出、quit_app 命令）时恢复接管前的系统默认四指手势；
-    // macOS 点击 Dock / Sidebar 底栏图标会触发 Reopen：窗口隐藏时显示，可见且聚焦时隐藏。
+    // macOS 点击 Dock / Sidebar 底栏图标会触发 Reopen：始终展开并聚焦启动台（不隐藏）。
     app.run(|app_handle, event| match event {
         tauri::RunEvent::Exit => {
             gesture::on_app_exit();
         }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => {
-            toggle_main_window(app_handle);
+            show_main_window(app_handle);
         }
         _ => {}
     });

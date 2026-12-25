@@ -314,6 +314,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **实现**：`layout.ts` 新增 `folderColumnCount`（`ceil(sqrt(count))`，上限 12 列）与 `computeFolderLayout`；`App.tsx` 文件夹弹窗布局改为按 `activeFolder.apps.length` 调用它（不再用固定 760px 宽度的 `computeLayout`）。9→3×3、16→4×4、25→5×5、10→4×3、17→5×4、26→6×5；每个格子仍使用 `cellW = icon + 44` 与原有列/行间距。宽度随列数自然增长，默认 `md` 图标下 3×3/4×4/5×5 网格约 398/540/682px；卡片 `max-width` 760px → `min(1400px, 100vw-64px)`，`max-height` 640px → `min(84vh, 860px)`；窄窗口或超大文件夹先缩小图标，仍超出再夹紧列数，多余高度在弹窗内滚动。
 - **验证**：typecheck 0；Vitest **83/83**（新增 3 项 `computeFolderLayout` 用例：9/16/25 方阵行列、宽度递增、窄窗口夹紧）；Rust 48/48；E2E **127/127**（新增 3 成员文件夹打开后 `--cols=2`、实际 2 行且卡片宽度 <760px 断言）；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.16_aarch64.dmg`（3,167,073 bytes，SHA-256 `9512b50a2f43a8e6849a0b99d109f2f7cd75773c50008b45a85f6c492128aa90`）`hdiutil verify` VALID。已本地替换安装 `/Applications/UniLaunch.app` 0.3.16 并启动。
 
+### 4.2.35 Dock 图标点击展开与开机自动启动（0.3.17）
+
+- **Dock 点击**：`RunEvent::Reopen` 改为始终 `show_main_window`；新增 `dock_activate.rs` 监听 `NSApplicationDidBecomeActiveNotification`（主队列），窗口隐藏时点击 Dock/激活应用即显示并聚焦；`--autostart` 登录后台启动后 2 秒内忽略激活，避免开机自启弹出全屏界面。实机：隐藏 UniLaunch 后用 Dock UI 元素点击，窗口恢复 on-screen（2056×1329、layer 25）并截图确认界面展开。
+- **开机自动启动**：接入 `tauri-plugin-autostart`（LaunchAgent 模式，`--autostart` 参数；macOS 生成 `~/Library/LaunchAgents/UniLaunch.plist`），后端新增 `autostart_enabled` / `set_autostart_enabled` 命令；设置 →「启动」新增开关与 9 种语言文案；登录启动仅后台托盘/手势常驻，不主动弹窗。实机 LaunchAgent plist 已生成（ProgramArguments `/Applications/UniLaunch.app/Contents/MacOS/unilaunch --autostart`、RunAtLoad true），E2E 新增 2 项开关开启/关闭断言。
+- **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E **129/129**；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.17_aarch64.dmg`（3,213,998 bytes，SHA-256 `8d0434bb08f9be7666036089a9ed42e505d637d476087f4e1c2e2dfa75c4c839`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.17 并运行。未提交/推送/发布。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
