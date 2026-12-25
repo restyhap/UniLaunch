@@ -5,10 +5,10 @@
 
 | | |
 |---|---|
-| **当前版本** | 0.3.5 |
+| **当前版本** | 0.3.6 |
 | **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听、运行期间自动屏蔽系统默认手势、退出自动恢复） |
 | **代码支持平台** | macOS / Windows / Linux（后两者已实现扫描/启动逻辑，尚未在真机编译验证，见「跨平台支持与限制」） |
-| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.5_aarch64.dmg` |
+| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.6_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
 > LaunchOS 原生体验对照、逐项优缺点与改进路线见 [`LAUNCHOS-COMPARISON.md`](./LAUNCHOS-COMPARISON.md)。
@@ -27,7 +27,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 ### 1.2 与 LaunchOS 的能力对照
 
-| 能力 | LaunchOS（原型） | UniLaunch 0.3.5 |
+| 能力 | LaunchOS（原型） | UniLaunch 0.3.6 |
 |---|---|---|
 | 全屏应用网格 + 毛玻璃壁纸 | 有 | 有（4 套壁纸含透明磨砂 / 磨砂强度可调 / 深浅主题） |
 | 顶部搜索 | 有 | 有；支持重命名、去重音、结果按前缀 > 词首 > 包含排序，命中文件夹内应用并显示来源角标 |
@@ -49,7 +49,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 - **层次**：整个窗口就是一块启动台。壁纸全屏、顶栏只放品牌胶囊 + 搜索框 + 三个圆形玻璃按钮（整理 / 重新扫描 / 设置）；主体大网格居中；底栏只留分页圆点与一行极淡的操作提示。
 - **网格**：`8×6 = 48` 格（1440×900 逻辑视口）/ `7×5 = 35`（1102×717）/ `6×4`（最小窗口 960×640 之上）；尺寸变化后行列数和分页容量自动重算，页面空位自动补齐。
-- **反馈**：图标悬停上浮 4px、按压缩小；应用启动中脉冲；启动失败/隐藏/重命名均有玻璃 Toast；隐藏支持一键撤销。
+- **反馈**：图标悬停以整格为热区，约 130ms 快速上浮 4px 放大 1.06 倍，离开约 110ms 收回；指针在悬停时保持普通箭头，只有拖动应用超过阈值后才变为抓取手型（参考 LaunchOS 的 hover 状态与 cursor 处理）；按压缩小；应用启动中脉冲；启动失败/隐藏/重命名均有玻璃 Toast；隐藏支持一键撤销。
 - **动效**：翻页为 680ms 临界阻尼弹簧的整页横向轨道；文件夹以居中玻璃弹窗弹出（遮罩淡入 160ms + 卡片缩放淡入 220ms）；图标悬停 220ms 柔和回弹放大；全部优先只动 `transform` / `opacity`，系统启用「减少动态效果」时自动停用。
 - **无障碍**：语义化 `role`（dialog / switch / menu / menuitem / group）、可见焦点环、设置抽屉与右键菜单焦点管理、模态焦点恢复、Toast 使用 `aria-live`、键盘完整可操作。
 - **配色**：文字/玻璃面板的对比度令牌经 `palette-axi contrast` 验证（如深色主题分段按钮 `#101a35` / `#ececec` = 14.56:1、浅色 `#f8faff` / `#1b2949` = 13.77:1）；图标标签使用白色 + 双层深色投影，壁纸另叠加全局暗角与渐变遮罩提升可读性。
@@ -250,7 +250,7 @@ macOS 产物：
 
 ```text
 src-tauri/target/release/bundle/macos/UniLaunch.app
-src-tauri/target/release/bundle/dmg/UniLaunch_0.3.5_aarch64.dmg
+src-tauri/target/release/bundle/dmg/UniLaunch_0.3.6_aarch64.dmg
 ```
 
 > 安装包是**本机 arm64 构建 + ad-hoc 签名**，未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
@@ -294,7 +294,7 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复/磨砂背景渐层与霜纹/文件夹内部排序不重播展开动画/壁纸移除石墨并支持透明磨砂，共 109 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 109/109 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 41 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项、macOS 应用本地化名称与第三方默认名保护 3 项 | 42/42 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
-| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.5_aarch64.dmg` 2.90 MiB |
+| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.6_aarch64.dmg` 2.90 MiB |
 | `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `dfe1d78d7fe8d947742f0a42e682b8f1637b85a60d882e7d3d240cfff6dd57b2` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |

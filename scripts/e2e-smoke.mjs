@@ -300,15 +300,45 @@ async function main() {
       `分页容器应仅在水平方向裁剪，顶部留出悬停放大余量（overflow=${clipping.overflow}, clip=${clipping.clipPath}）`,
     );
     const figmaIcon = page.locator('[data-tile-id="demo-figma"] .tile-icon-wrap');
+    const notionIcon = page.locator('[data-tile-id="demo-notion"] .tile-icon-wrap');
     await page.locator('[data-tile-id="demo-figma"]').hover();
-    await page.waitForTimeout(320);
+    await page.waitForTimeout(170);
     const hoverMotion = await figmaIcon.evaluate((node) => {
       const style = getComputedStyle(node);
-      return { transform: style.transform, duration: style.transitionDuration };
+      const tile = node.closest('.tile');
+      return {
+        transform: style.transform,
+        duration: style.transitionDuration,
+        cursor: tile ? getComputedStyle(tile).cursor : null,
+      };
     });
     ok(
-      hoverMotion.transform !== 'none' && hoverMotion.duration.includes('0.22s'),
-      `鼠标悬停应有受控时长的平滑放大动画（transform=${hoverMotion.transform}, duration=${hoverMotion.duration}）`,
+      hoverMotion.transform !== 'none' &&
+        hoverMotion.duration.includes('0.13s') &&
+        hoverMotion.cursor === 'default',
+      `悬停应快速放大且仅显示普通箭头（transform=${hoverMotion.transform}, duration=${hoverMotion.duration}, cursor=${hoverMotion.cursor}）`,
+    );
+    await page.locator('[data-tile-id="demo-notion"]').hover();
+    await page.waitForTimeout(170);
+    const switchedHover = await page.evaluate(() => {
+      const read = (id) => {
+        const tile = document.querySelector(`[data-tile-id="${id}"]`);
+        const icon = tile?.querySelector('.tile-icon-wrap');
+        return {
+          transform: icon ? getComputedStyle(icon).transform : null,
+          cursor: tile ? getComputedStyle(tile).cursor : null,
+        };
+      };
+      return { figma: read('demo-figma'), notion: read('demo-notion') };
+    });
+    ok(
+      switchedHover.notion.transform !== 'none' &&
+        switchedHover.notion.transform !== 'matrix(1, 0, 0, 1, 0, 0)' &&
+        (switchedHover.figma.transform === 'none' ||
+          switchedHover.figma.transform === 'matrix(1, 0, 0, 1, 0, 0)') &&
+        switchedHover.figma.cursor === 'default' &&
+        switchedHover.notion.cursor === 'default',
+      `指针从一个应用移到另一个应用后悬停动画应及时切换，悬停不出现手型光标（${JSON.stringify(switchedHover)}）`,
     );
     await page.mouse.move(10, 10);
 
@@ -355,6 +385,21 @@ async function main() {
       (await page.locator('.drag-ghost-label').textContent()) === 'Notion',
       '拖动开始后应出现跟随指针的图标浮层并显示应用名',
     );
+    const dragCursor = await page.evaluate(() => {
+      const app = document.querySelector('.app');
+      const target = document.querySelector('[data-tile-id="demo-figma"]');
+      return {
+        dragging: app?.classList.contains('is-dragging-item') === true,
+        appCursor: app ? getComputedStyle(app).cursor : null,
+        otherTileCursor: target ? getComputedStyle(target).cursor : null,
+      };
+    });
+    ok(
+      dragCursor.dragging &&
+        dragCursor.appCursor === 'grabbing' &&
+        dragCursor.otherTileCursor === 'grabbing',
+      `只有拖动开始后才显示抓取手型并覆盖整个界面（${JSON.stringify(dragCursor)}）`,
+    );
     const ghostIconBox = await page.locator('.drag-ghost-icon').boundingBox();
     const expectedGhostCenterX = cancelIconBox.x + cancelIconBox.width / 2 + 14;
     const expectedGhostCenterY = cancelIconBox.y + cancelIconBox.height / 2;
@@ -367,6 +412,12 @@ async function main() {
     await page.keyboard.press('Escape');
     await dragGhost.waitFor({ state: 'detached' });
     await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('.app')?.classList.contains('is-dragging-item'));
+    const cursorAfterCancel = await page.evaluate(() => {
+      const tile = document.querySelector('[data-tile-id="demo-notion"]');
+      return tile ? getComputedStyle(tile).cursor : null;
+    });
+    ok(cursorAfterCancel === 'default', `取消拖动后光标应恢复普通箭头（实际 ${cursorAfterCancel}）`);
     const orderAfterCancel = await page
       .locator('.pages-slide.is-active .tile')
       .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile-id') ?? ''));

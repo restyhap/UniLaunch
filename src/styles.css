@@ -63,7 +63,8 @@ select:focus-visible {
   --ease-spring-soft: cubic-bezier(0.34, 1.36, 0.64, 1);
   --motion-page-enter: 280ms;
   --motion-page-leave: 200ms;
-  --motion-hover: 220ms;
+  --motion-hover: 130ms;
+  --motion-hover-out: 110ms;
   /* 与 LaunchOS 翻页一致的临界阻尼弹簧（response≈0.5s, dampingFraction=1.0）：
      对 p(t)=1-(1+ωt)e^(-ωt) 采样成 CSS linear() 曲线，0.68s 内自然停稳，无回弹过冲。 */
   --motion-page-spring: 680ms;
@@ -1098,7 +1099,8 @@ select:focus-visible {
   color: inherit;
   background: transparent;
   border-radius: 20px;
-  cursor: pointer;
+  /* 参考 LaunchOS：悬停/点击前保持普通箭头，只有真正进入拖动才换成抓取手型。 */
+  cursor: default;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -1106,10 +1108,9 @@ select:focus-visible {
   touch-action: none;
 }
 
-.tile.is-draggable {
-  cursor: grab;
-}
-
+/* 拖动超过阈值后（根节点挂 is-dragging-item），在图标、其它应用格和空白处都保持抓取手型。 */
+.app.is-dragging-item,
+.app.is-dragging-item .tile,
 .tile.is-dragging {
   cursor: grabbing;
 }
@@ -1122,20 +1123,20 @@ select:focus-visible {
   border-radius: 26%;
   transform-origin: 50% 70%;
   /* 不给每个图标常驻 will-change（整页 50+ 图层会拖慢翻页合成），悬停时由 transform 触发合成。 */
-  transition: transform 180ms var(--ease-out);
+  transition: transform var(--motion-hover-out) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tile:hover .tile-icon-wrap {
-    transform: translateY(-5px) scale(1.075);
-    /* 入场用柔和回弹曲线，离场用 180ms ease-out，避免突兀跳变。 */
-    transition: transform var(--motion-hover) var(--ease-spring-soft);
+  /* 以整个格子为悬停热区（含图标两侧留白），指针进入应用格立即切换；拖动过程中不播放让位悬停动画。 */
+  .app:not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap {
+    transform: translateY(-4px) scale(1.06);
+    transition: transform var(--motion-hover) var(--ease-out);
   }
 }
 
 .tile:active .tile-icon-wrap {
   transform: translateY(-1px) scale(0.955);
-  transition: transform 110ms var(--ease-out);
+  transition: transform 90ms var(--ease-out);
 }
 
 .tile:focus-visible .tile-icon-wrap {
@@ -1297,7 +1298,7 @@ select:focus-visible {
   animation-delay: calc(var(--i) * -43ms);
 }
 
-.launcher-grid.is-editing .tile:hover .tile-icon-wrap {
+.launcher-grid.is-editing .tile-slot:hover .tile-icon-wrap {
   animation-play-state: paused;
   transform: translateY(-3px) scale(1.04);
 }
@@ -3202,7 +3203,7 @@ select:focus-visible {
     scroll-behavior: auto !important;
   }
 
-  .tile:hover .tile-icon-wrap,
+  .tile-slot:hover .tile-icon-wrap,
   .tile-icon-wrap {
     transform: none;
   }

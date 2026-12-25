@@ -228,6 +228,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **优化值**：真实模糊半径由 20→**30px**，磨砂颗粒 30→**34%**，雾面亮度 50→**55%**，桌面透出 20→**14%**（原生 alpha 0.888，原始清晰桌面透过约 11%，暗角略增强）。同时 `DEFAULT_SETTINGS` 与固定自动预设 `autoFrostValues` 同步为 `30 / 34 / 55 / 14`，自动/手动默认一致。
 - **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **114/114**（默认滑块、自动预设、`--wall-frost=0.550`、`--wall-texture=0.340`、暮色 `--wall-show=0.923` 断言）；`npx tauri build` 成功；DMG `UniLaunch_0.3.5_aarch64.dmg`（3,104,149 bytes，SHA-256 `1b95f2f50aee4006ca8d672164927e8e73f9d82245819cb171167bab35ca0c3d`），`hdiutil verify` VALID；版本升至 **0.3.5**。
 
+### 4.2.21 应用悬停动画与拖动光标（0.3.6）
+
+- **参考 LaunchOS**：LaunchOS 使用原生 tracking area 的 hover 状态，悬停仅做短促图标缩放，光标 hover 时保持普通箭头，真正拖拽时使用抓取手型；结合本地实现定位到旧版 `.tile.is-draggable { cursor: grab }` 导致悬停即出现手型，且 220ms 回弹过渡使连续划过图标时切换不够及时。
+- **修复**：`.tile` 默认 `cursor: default`，移除 `is-draggable` 的手型光标；根节点 `is-dragging-item`（拖动超过 5px 后）下 `.app`、所有 `.tile` 统一 `cursor: grabbing`，松手/Esc 恢复普通箭头。悬停热区改为 `.tile-slot:hover`（整格），排除拖动中的悬停动画；进入 `130ms ease-out`、离开 `110ms ease-out`（原 220ms 回弹），`--motion-hover=130ms`、`--motion-hover-out=110ms`。编辑模式与 reduced-motion 选择器同步更新。
+- **验证**：`npm run typecheck` 0 error；Vitest **77/77**；Rust **42/42**；E2E **117/117**（新增悬停 130ms/普通箭头、跨应用即时切换、拖动才 grabbing、取消恢复 default 断言）；`npx tauri build` 成功；DMG `UniLaunch_0.3.6_aarch64.dmg`（3,104,615 bytes，SHA-256 `b8a04a3edda6861e152e331ace15f2445705b1ee566f3f2b5357ba9c587e0d8d`），`hdiutil verify` VALID；版本升至 **0.3.6**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
