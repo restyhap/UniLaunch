@@ -1127,10 +1127,18 @@ select:focus-visible {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  /* 以整个格子为悬停热区（含图标两侧留白），指针进入应用格立即切换；拖动过程中不播放让位悬停动画。 */
+  /* 以整个格子为悬停热区（含图标两侧留白），指针进入应用格立即切换；拖动过程中不播放让位悬停动画。
+     白色焦点环跟随鼠标悬停，移开即消失；键盘操作时由 .is-keyboard-nav 显示键盘焦点环。 */
   .app:not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap {
     transform: translateY(-4px) scale(1.06);
     transition: transform var(--motion-hover) var(--ease-out);
+  }
+
+  /* 焦点环只跟随鼠标悬停（非键盘模式）；键盘模式下把焦点环留给键盘聚焦的图块，避免双高亮。 */
+  .app:not(.is-keyboard-nav):not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap {
+    outline: 2px solid rgba(255, 255, 255, 0.92);
+    outline-offset: 5px;
+    box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.16);
   }
 }
 
@@ -1139,7 +1147,8 @@ select:focus-visible {
   transition: transform 90ms var(--ease-out);
 }
 
-.tile:focus-visible .tile-icon-wrap {
+/* 只有键盘导航时才给 DOM 焦点显示焦点环；鼠标点击/关闭文件夹后的程序化 focus 不再残留白环。 */
+.app.is-keyboard-nav .tile:focus-visible .tile-icon-wrap {
   outline: 2px solid rgba(255, 255, 255, 0.92);
   outline-offset: 5px;
   box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.16);

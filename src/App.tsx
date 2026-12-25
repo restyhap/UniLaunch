@@ -2208,6 +2208,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener);
   }, []);
 
+  // 输入方式感知：鼠标移动/点击切换到悬停焦点模式；按键切换到键盘焦点模式。
+  // 交点环跟随 .tile-slot:hover，键盘焦点环只在键盘导航后显示，避免点击文件夹后焦点环残留。
+  useEffect(() => {
+    const root = appRootRef.current;
+    if (!root) {
+      return;
+    }
+    const switchToPointer = (): void => {
+      root.classList.remove('is-keyboard-nav');
+    };
+    const switchToKeyboard = (): void => {
+      root.classList.add('is-keyboard-nav');
+    };
+    window.addEventListener('pointerdown', switchToPointer, true);
+    window.addEventListener('pointermove', switchToPointer, { passive: true });
+    window.addEventListener('wheel', switchToPointer, { passive: true });
+    window.addEventListener('keydown', switchToKeyboard, true);
+    return () => {
+      window.removeEventListener('pointerdown', switchToPointer, true);
+      window.removeEventListener('pointermove', switchToPointer);
+      window.removeEventListener('wheel', switchToPointer);
+      window.removeEventListener('keydown', switchToKeyboard, true);
+    };
+  }, []);
+
   useEffect(() => {
     const handleClick = (event: MouseEvent): void => {
       if (suppressSyntheticClickRef.current) {

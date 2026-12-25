@@ -265,6 +265,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`buildCustomFolders` 将可见成员 <2 的自定义文件夹视为已解散，不 claim 最后成员，让其按原 token 回到顶层网格（支持隐藏成员/旧残留状态）；`handleFolderDropOutside` 自动解散时将缺失的剩余成员 token 补插到文件夹 token 原位置；新增 Vitest 1 成员文件夹自动解散用例、E2E 2 成员文件夹拖出 1 个后移出项与剩余项均在主网格且文件夹消失。
 - **验证**：typecheck 0；Vitest **78/78**；Rust **43/43**；E2E **122/122**；`npx tauri build` 成功；完整 `.app` 通过 codesign；DMG `UniLaunch_0.3.11_aarch64.dmg`（3,093,598 bytes，SHA-256 `a73e625e424da0f8ce73ff45d7132dc5deaf346f1c54512ba91ba06ba3fca01d`），`hdiutil verify` VALID；版本 **0.3.11**。
 
+### 4.2.27 焦点环跟随鼠标悬停（0.3.12）
+
+- **根因**：`.tile:focus-visible .tile-icon-wrap` 对鼠标/程序化 focus 也显示白环；点击文件夹后弹窗关闭会把 DOM 焦点还原到文件夹图标，鼠标移开后白环仍残留。
+- **修复**：`App` 监听 pointerdown/pointermove/wheel 切换到指针模式（移除 `.is-keyboard-nav`），监听 keydown 切换到键盘模式（添加 `.is-keyboard-nav`）。白色焦点环改为 `.app:not(.is-keyboard-nav):not(.is-dragging-item) .tile-slot:hover .tile-icon-wrap`（鼠标悬停哪个图块就显示在哪个，移开即消失）；DOM 焦点环仅 `.app.is-keyboard-nav .tile:focus-visible .tile-icon-wrap` 显示，避免鼠标操作后残留和键盘模式双高亮；悬停放大与键盘导航原行为不变。
+- **验证**：typecheck 0；Vitest 78；Rust 43；E2E **124/124**（新增悬停焦点环 2px、鼠标移开焦点环消失、键盘方向键焦点环显示断言）；`npx tauri build` 成功；.app 通过 codesign；DMG `UniLaunch_0.3.12_aarch64.dmg`（3,092,809 bytes，SHA-256 `9777240881aa8861687f4b6afce6a271a28be8e8eb6317d9e65807fbbd606953`），`hdiutil verify` VALID；版本 **0.3.12**。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

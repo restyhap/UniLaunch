@@ -5,10 +5,10 @@
 
 | | |
 |---|---|
-| **当前版本** | 0.3.11 |
+| **当前版本** | 0.3.12 |
 | **已实测平台** | macOS 27.2 · arm64（构建、扫描、图标、启动、热键、单实例、安装包、触控板原始帧监听、运行期间自动屏蔽系统默认手势、退出自动恢复） |
 | **代码支持平台** | macOS / Windows / Linux（后两者已实现扫描/启动逻辑，尚未在真机编译验证，见「跨平台支持与限制」） |
-| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.11_aarch64.dmg` |
+| **分发产物** | `src-tauri/target/release/bundle/macos/UniLaunch.app`、`src-tauri/target/release/bundle/dmg/UniLaunch_0.3.12_aarch64.dmg` |
 | **运行时依赖** | WebView（macOS 用系统 WKWebView，Windows 用 WebView2，Linux 用 WebKitGTK）；不依赖任何在线服务 |
 
 > LaunchOS 原生体验对照、逐项优缺点与改进路线见 [`LAUNCHOS-COMPARISON.md`](./LAUNCHOS-COMPARISON.md)。
@@ -27,7 +27,7 @@ LaunchOS 把 macOS 26+ 失去的 Launchpad 体验带了回来：全屏毛玻璃�
 
 ### 1.2 与 LaunchOS 的能力对照
 
-| 能力 | LaunchOS（原型） | UniLaunch 0.3.11 |
+| 能力 | LaunchOS（原型） | UniLaunch 0.3.12 |
 |---|---|---|
 | 全屏应用网格 + 毛玻璃壁纸 | 有 | 有（4 套壁纸含透明磨砂 / 磨砂强度可调 / 深浅主题） |
 | 顶部搜索 | 有 | 有；支持重命名、去重音、结果按前缀 > 词首 > 包含排序，命中文件夹内应用并显示来源角标 |
@@ -250,7 +250,7 @@ macOS 产物：
 
 ```text
 src-tauri/target/release/bundle/macos/UniLaunch.app
-src-tauri/target/release/bundle/dmg/UniLaunch_0.3.11_aarch64.dmg
+src-tauri/target/release/bundle/dmg/UniLaunch_0.3.12_aarch64.dmg
 ```
 
 > 安装包是**本机 arm64 构建 + ad-hoc 签名**，未使用 Apple Developer ID，也未经过 Apple 公证。拷贝到其他 Mac 时 Gatekeeper 可能提示「未验证的开发者」，需在「系统设置 → 隐私与安全性」中放行，或右键 → 打开。如需对外正式分发，请配置 Developer ID 证书、Hardened Runtime 与 notarization 后重新 `tauri build`。
@@ -294,7 +294,7 @@ Windows 对应 `%APPDATA%` / `%LOCALAPPDATA%` 下的 `com.unilaunch.desktop`，L
 | `npm run test:e2e` | 浏览器演示模式真实点击/键盘/拖放/右键/抽屉/持久化/行列步进器/点击空白隐藏/默认平铺/整页横滑轨道/拖拽建文件夹与添加成员/文件夹拖动排序/应用排序/悬停放大/三页切换/顶栏按钮精简/删除确认/单次噪声惯性只翻一页且紧接着第二次滑动到第三页，固定配置行高上下居中/5 列与 5 行几何校验/拖动浮层偏移/Portal 修正/Esc 取消/中央停留合并/拖出 24px 滞回/多选批量拖动/拖拽边缘自动翻页与跨页落点/文件夹 FLIP 展开收起/空白 pointerdown 即退场与入退场动画类/i18n 9 语言选择无日文与即时切换/拖动中实时预览与 Esc 恢复/磨砂背景渐层与霜纹/文件夹内部排序不重播展开动画/壁纸移除石墨并支持透明磨砂，共 109 项断言（需要本机 Chrome；可用 `PLAYWRIGHT_CHROME_PATH` 指定） | 109/109 通过（Google Chrome headless） |
 | `cd src-tauri && cargo test` | 41 个 Rust 单测：既有 14 项（类别映射、`.desktop` 解析、id、state）、四指手势状态机 16 项、系统默认手势冲突/备份/恢复 3 项、删除安全校验 2 项、空白图标检测 1 项、NSEvent 滚动相位桥 3 项、macOS 应用本地化名称与第三方默认名保护 3 项 | 42/42 通过 |
 | `npm run build` | `tsc --noEmit && vite build` | 通过（dist JS 约 295 KB / gzip 91 KB；CSS 约 38 KB） |
-| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.11_aarch64.dmg` 2.90 MiB |
+| `npx tauri build` | release 编译 + `.app` + `.dmg` 打包 | 通过：`UniLaunch.app` 4.17 MiB，`UniLaunch_0.3.12_aarch64.dmg` 2.90 MiB |
 | `hdiutil verify` | DMG 校验和 | `VALID`；SHA-256 `dfe1d78d7fe8d947742f0a42e682b8f1637b85a60d882e7d3d240cfff6dd57b2` |
 | `codesign -dv` | 签名状态 | ad-hoc（预期，见 §4.2）；`CFBundleIdentifier=com.unilaunch.desktop`，版本 `0.3.0`，arm64 |
 | `plutil -p .../Info.plist` | 权限用途说明合并 | 包含 `NSAccessibilityUsageDescription`（四指收缩显示启动台） |

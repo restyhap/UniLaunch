@@ -310,13 +310,17 @@ async function main() {
         transform: style.transform,
         duration: style.transitionDuration,
         cursor: tile ? getComputedStyle(tile).cursor : null,
+        outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth,
       };
     });
     ok(
       hoverMotion.transform !== 'none' &&
         hoverMotion.duration.includes('0.13s') &&
-        hoverMotion.cursor === 'default',
-      `悬停应快速放大且仅显示普通箭头（transform=${hoverMotion.transform}, duration=${hoverMotion.duration}, cursor=${hoverMotion.cursor}）`,
+        hoverMotion.cursor === 'default' &&
+        hoverMotion.outlineStyle === 'solid' &&
+        hoverMotion.outlineWidth === '2px',
+      `悬停应快速放大、显示跟随悬停的焦点环且仅显示普通箭头（${JSON.stringify(hoverMotion)}）`,
     );
     await page.locator('[data-tile-id="demo-notion"]').hover();
     await page.waitForTimeout(170);
@@ -341,6 +345,20 @@ async function main() {
       `指针从一个应用移到另一个应用后悬停动画应及时切换，悬停不出现手型光标（${JSON.stringify(switchedHover)}）`,
     );
     await page.mouse.move(10, 10);
+    await page.waitForTimeout(60);
+    const afterLeaveFocus = await page.evaluate(() => {
+      const icon = document.querySelector('[data-tile-id="demo-figma"] .tile-icon-wrap');
+      const active = document.activeElement;
+      return {
+        outlineStyle: icon ? getComputedStyle(icon).outlineStyle : null,
+        keyboardNav: document.querySelector('.app')?.classList.contains('is-keyboard-nav') ?? false,
+        activeIsTile: active?.classList.contains('tile') ?? false,
+      };
+    });
+    ok(
+      afterLeaveFocus.outlineStyle === 'none' && !afterLeaveFocus.keyboardNav,
+      `鼠标移开应用后焦点环应立即消失，不残留在已点击应用上（${JSON.stringify(afterLeaveFocus)}）`,
+    );
 
     // ------------------------------------------------------------------
     // 2. 搜索 + Enter 启动 + 使用计数落盘
@@ -778,6 +796,21 @@ async function main() {
     checks += 1;
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(() => document.activeElement?.classList.contains('tile'));
+    const keyboardFocus = await page.evaluate(() => {
+      const active = document.activeElement;
+      const icon = active?.querySelector('.tile-icon-wrap');
+      return {
+        keyboardNav: document.querySelector('.app')?.classList.contains('is-keyboard-nav') ?? false,
+        outlineStyle: icon ? getComputedStyle(icon).outlineStyle : null,
+        outlineWidth: icon ? getComputedStyle(icon).outlineWidth : null,
+      };
+    });
+    ok(
+      keyboardFocus.keyboardNav &&
+        keyboardFocus.outlineStyle === 'solid' &&
+        keyboardFocus.outlineWidth === '2px',
+      `键盘导航时应继续显示键盘焦点环（${JSON.stringify(keyboardFocus)}）`,
+    );
     const firstKeyboardId = await page.evaluate(
       () => document.activeElement?.getAttribute('data-tile-id') ?? '',
     );
