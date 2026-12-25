@@ -162,18 +162,27 @@ async fn list_apps(state: State<'_, AppState>, force: bool) -> Result<apps::Scan
 }
 
 #[tauri::command]
-fn launch_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.launch(&id)
+async fn launch_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.launch(&id))
+        .await
+        .map_err(|err| format!("启动任务异常终止：{err}"))?
 }
 
 #[tauri::command]
-fn reveal_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.reveal(&id)
+async fn reveal_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.reveal(&id))
+        .await
+        .map_err(|err| format!("定位任务异常终止：{err}"))?
 }
 
 #[tauri::command]
-fn trash_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.trash(&id)
+async fn trash_app(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.trash(&id))
+        .await
+        .map_err(|err| format!("移入废纸篓任务异常终止：{err}"))?
 }
 
 #[tauri::command]

@@ -95,20 +95,19 @@ pub fn scan(cache_root: &Path) -> Result<Catalog, String> {
 }
 
 pub fn launch(target: &LaunchTarget) -> Result<(), String> {
-    let output = Command::new("open")
+    // 只负责把 open 进程拉起来，不等待其退出：首次启动带 quarantine 的应用时，
+    // LaunchServices/Gatekeeper 校验可能让 open 阻塞数秒，等待会卡住启动反馈与后续 IPC。
+    let mut child = Command::new("open")
         .arg(&target.path)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
         .map_err(|err| format!("无法调用系统 open：{err}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            Err("系统未能打开该应用".to_string())
-        } else {
-            Err(format!("系统未能打开该应用：{stderr}"))
-        }
-    }
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 pub fn reveal(target: &LaunchTarget) -> Result<(), String> {

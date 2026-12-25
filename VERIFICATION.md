@@ -326,6 +326,13 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：顶栏新增 `onPointerDown={handleStagePointerDown}`；空白判定排除交互/内容元素 `.search-field`（输入框、清除按钮、放大镜/快捷键提示）、`.brand-chip` 与设置按钮等，点击顶栏空白立即清空状态并调用 `dismissLauncher()`；点击搜索栏内部控件不会误隐藏。
 - **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E **131/131**（新增顶栏空白点击隐藏 + 点击搜索栏控件不隐藏断言）；`npx tauri build` 成功；`.app` 与 DMG 通过 codesign；DMG `UniLaunch_0.3.18_aarch64.dmg`（3,215,281 bytes，SHA-256 `a68228a3faec9e2402f0c9dafd37f69dedd7dfce3a5b8bc82d2deeffd56cf26d`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.18 并启动。
 
+### 4.2.37 首次通过界面启动 Only Switch 卡死（0.3.19）
+
+- **取证**：已安装 UniLaunch 0.3.18；Only Switch 3.9.2 位于 `/Applications/Only Switch.app`，universal binary、Apple notarized Developer ID（Bo Liu B22726TNGH），但带 `com.apple.quarantine`（Homebrew Cask 安装）。点击后 OnlySwitch 进程已启动（PID 57253），但 UniLaunch 的 `usage` 中无 Only Switch 记录、应用进程在用户强制退出后消失，说明 `launchApp` IPC 未返回。
+- **根因**：`launch_app` 是同步 Tauri 命令（非 `async`，按 Tauri 规则在主线程执行并阻塞）；macOS `apps::launch` 用 `Command::new("open").arg(path).output()` 等待子进程退出。新下载带 quarantine 的应用首次打开需 LaunchServices/Gatekeeper 校验，`open` 可能阻塞数秒，主线程被占满，WebView 交互/动画/隐藏逻辑全部冻结，表现即“点击后直接卡死”。
+- **修复**：`apps/macos.rs::launch` 改为非阻塞 `spawn()` 启动 `open`，后台线程 `child.wait()` 回收，不再等待首次校验；`lib.rs` 的 `launch_app`、`reveal_app`、`trash_app` 改为 `async` 命令并用 `spawn_blocking` 执行阻塞工作，避免冻结主线程。
+- **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E 131/131；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.19_aarch64.dmg`（3,211,310 bytes，SHA-256 `dcf8c4e1c0851b85fcb6e5c8d979c2ae1b75b6d44dcd0581af05281f662a36c2`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.19 并启动。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
