@@ -652,6 +652,20 @@ async function main() {
         (await page.locator('.folder-modal-layer').count()) === 1,
       '点击文件夹应弹出弹窗并包含 Notion、Obsidian、Linear 三个应用',
     );
+    const folderShape = await page.evaluate(() => {
+      const card = document.querySelector('.folder-modal-card');
+      const grid = document.querySelector('.folder-modal-card .launcher-grid');
+      const slots = Array.from(document.querySelectorAll('.folder-modal-card .tile-slot'));
+      return {
+        cols: grid ? Number.parseInt(getComputedStyle(grid).getPropertyValue('--cols'), 10) : 0,
+        rows: new Set(slots.map((slot) => Math.round(slot.getBoundingClientRect().top))).size,
+        cardWidth: card ? card.getBoundingClientRect().width : 0,
+      };
+    });
+    ok(
+      folderShape.cols === 2 && folderShape.rows === 2 && folderShape.cardWidth < 760,
+      `3 个成员的文件夹弹窗应按 2 列布局且不被固定宽卡片限制（${JSON.stringify(folderShape)}）`,
+    );
     await page.waitForFunction(() => document.activeElement?.getAttribute('data-grid-index') === '0');
     checks += 1;
     await page.keyboard.press('ArrowRight');

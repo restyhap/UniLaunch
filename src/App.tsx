@@ -60,7 +60,7 @@ import { DEFAULT_SETTINGS } from './lib/defaults';
 import { formatHotkey, modifierKeyLabel } from './lib/format';
 import { effectiveFrostValues } from './lib/frost';
 import { shouldDismissGesturePermissionPrompt, shouldPromptGesturePermission } from './lib/gesturePermission';
-import { computeLayout } from './lib/layout';
+import { computeFolderLayout, computeLayout } from './lib/layout';
 import { paginate } from './lib/pagination';
 import { mergeSettings, serializeState } from './lib/settings';
 import { createWheelState, wheelGestureDirection } from './lib/wheel';
@@ -674,20 +674,6 @@ export default function App() {
     ],
   );
 
-  const folderLayout = useMemo(
-    () =>
-      computeLayout(
-        Math.max(320, Math.min(viewport.width - 72, 760)),
-        Math.max(360, Math.min(viewport.height - 180, 620)),
-        {
-          iconSize: settings.iconSize,
-          columns: 'auto',
-          rows: 'auto',
-          showLabels: settings.showLabels,
-        },
-      ),
-    [viewport.width, viewport.height, settings.iconSize, settings.showLabels],
-  );
 
   const effectiveTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
 
@@ -699,6 +685,14 @@ export default function App() {
   const activeFolder = useMemo(
     () => (openFolderId !== null ? view.folders.find((folder) => folder.id === openFolderId) ?? null : null),
     [openFolderId, view.folders],
+  );
+  const folderLayout = useMemo(
+    () =>
+      computeFolderLayout(activeFolder?.apps.length ?? 0, viewport.width, {
+        iconSize: settings.iconSize,
+        showLabels: settings.showLabels,
+      }),
+    [activeFolder?.apps.length, viewport.width, settings.iconSize, settings.showLabels],
   );
   const pageSlice = useMemo(
     () => paginate(view.items, layout.pageSize, page),

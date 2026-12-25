@@ -910,8 +910,9 @@ select:focus-visible {
   position: relative;
   width: fit-content;
   min-width: min(360px, calc(100vw - 64px));
-  max-width: min(760px, calc(100vw - 64px));
-  max-height: min(72vh, 640px);
+  /* 文件夹弹窗随成员数与列数增长而加宽：3×3 / 4×4 / 5×5 分别约 446 / 592 / 734px。 */
+  max-width: min(1400px, calc(100vw - 64px));
+  max-height: min(84vh, 860px);
   display: flex;
   flex-direction: column;
   padding: 22px 24px 16px;

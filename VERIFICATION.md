@@ -309,6 +309,11 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **实现**：`PermissionDialog.tsx`（`role=alertdialog`，默认聚焦「去设置」，Tab 在两按钮间循环，Esc/遮罩/「稍后」关闭；9 种语言新增 `permission.*` 文案）；`App.tsx` 启动读取权限后由 `shouldPromptGesturePermission` 判定是否弹窗，`shouldDismissGesturePermissionPrompt` 在权限 granted 或关闭手势时自动收起；移除原启动权限 Toast。Rust `open_gesture_settings` 改为先 `hide_main_window(&app)`（保留正常退场动画与托盘/手势常驻）再 `gesture::open_privacy_settings()` 打开系统设置；`request_gesture_permission` 不再降层窗口；窗口重新显示/focus 时同步权限状态。
 - **验证**：typecheck 0；Vitest **80/80**（新增 `gesturePermission.test.ts` 2 项弹窗判定用例）；Rust 48/48；E2E 126/126；`npx tauri build` 成功；`.app` 与 DMG 通过 codesign；DMG `UniLaunch_0.3.15_aarch64.dmg`（3,167,692 bytes，SHA-256 `f9a781a964dff3e92bda6874f100e5e40a4843ad218bc13a16d9abc2fd0d9200`）`hdiutil verify` VALID。实机无权限启动：截图确认权限弹窗正确显示在启动台上方；AppleScript 触发「去设置」后，UniLaunch 窗口隐藏（on-screen 无 UniLaunch 窗口、进程仍在），前台切换到系统设置并直接定位到「设备控制与数据访问」权限列表（UniLaunch 开关待用户开启）。授权后自动隐藏/重挂逻辑由单测与状态同步实现覆盖；本轮未代替用户开启系统权限。
 
+### 4.2.34 文件夹弹窗随成员数自适应的方阵宽度（0.3.16）
+
+- **实现**：`layout.ts` 新增 `folderColumnCount`（`ceil(sqrt(count))`，上限 12 列）与 `computeFolderLayout`；`App.tsx` 文件夹弹窗布局改为按 `activeFolder.apps.length` 调用它（不再用固定 760px 宽度的 `computeLayout`）。9→3×3、16→4×4、25→5×5、10→4×3、17→5×4、26→6×5；每个格子仍使用 `cellW = icon + 44` 与原有列/行间距。宽度随列数自然增长，默认 `md` 图标下 3×3/4×4/5×5 网格约 398/540/682px；卡片 `max-width` 760px → `min(1400px, 100vw-64px)`，`max-height` 640px → `min(84vh, 860px)`；窄窗口或超大文件夹先缩小图标，仍超出再夹紧列数，多余高度在弹窗内滚动。
+- **验证**：typecheck 0；Vitest **83/83**（新增 3 项 `computeFolderLayout` 用例：9/16/25 方阵行列、宽度递增、窄窗口夹紧）；Rust 48/48；E2E **127/127**（新增 3 成员文件夹打开后 `--cols=2`、实际 2 行且卡片宽度 <760px 断言）；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.16_aarch64.dmg`（3,167,073 bytes，SHA-256 `9512b50a2f43a8e6849a0b99d109f2f7cd75773c50008b45a85f6c492128aa90`）`hdiutil verify` VALID。已本地替换安装 `/Applications/UniLaunch.app` 0.3.16 并启动。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

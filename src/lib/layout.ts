@@ -162,3 +162,74 @@ export function computeLayout(
     gridHeight,
   };
 }
+
+/** 文件夹弹窗网格的最大列数（更大的文件夹继续增加行数并允许滚动）。 */
+export const MAX_FOLDER_COLUMNS = 12;
+
+/** 文件夹弹窗按成员数取近似方阵列数：9→3、16→4、25→5、10→4×3。 */
+export function folderColumnCount(count: number): number {
+  const safe = Math.max(1, Math.floor(count));
+  return Math.min(MAX_FOLDER_COLUMNS, Math.ceil(Math.sqrt(safe)));
+}
+
+/**
+ * 文件夹弹窗专用布局：列数随成员数增长，宽度随列数增长；极窄视口或超大文件夹时
+ * 先缩小图标，仍放不下则夹紧列数，保证卡片不超过窗口宽度。
+ */
+export function computeFolderLayout(
+  count: number,
+  viewportWidth: number,
+  options: { iconSize: IconSize; showLabels: boolean },
+): LayoutMetrics {
+  const safeCount = Math.max(1, Math.floor(count));
+  const cardMaxWidth = Math.max(320, Math.min(viewportWidth - 64, 1400));
+  // 卡片左右内边距 24*2 + 滚动区左右 2*2。
+  const contentMaxWidth = Math.max(200, cardMaxWidth - 52);
+  let cols = folderColumnCount(safeCount);
+
+  const minColGap = columnGapFor(MIN_ICON_PX);
+  const minCellW = cellWidthFor(MIN_ICON_PX);
+  const maxColsAtMin = Math.max(
+    1,
+    Math.floor((contentMaxWidth + minColGap) / (minCellW + minColGap)),
+  );
+  cols = Math.min(cols, maxColsAtMin, MAX_FOLDER_COLUMNS);
+
+  const fits = (candidateIcon: number): boolean => {
+    const colGap = columnGapFor(candidateIcon);
+    const cellW = cellWidthFor(candidateIcon);
+    return cols * cellW + (cols - 1) * colGap <= contentMaxWidth + 0.01;
+  };
+
+  const baseIcon = ICON_PX[options.iconSize];
+  let icon = baseIcon;
+  if (!fits(icon)) {
+    icon = MIN_ICON_PX;
+    for (let candidate = baseIcon; candidate >= MIN_ICON_PX; candidate -= 1) {
+      if (fits(candidate)) {
+        icon = candidate;
+        break;
+      }
+    }
+  }
+
+  const colGap = columnGapFor(icon);
+  const rowGap = rowGapFor(icon);
+  const cellW = cellWidthFor(icon);
+  const labelH = options.showLabels ? LABEL_HEIGHT : 0;
+  const rows = Math.max(1, Math.ceil(safeCount / cols));
+  const gridHeight = rows * (icon + labelH) + (rows - 1) * rowGap;
+
+  return {
+    cols,
+    rows,
+    pageSize: cols * rows,
+    icon,
+    cellW,
+    rowGap,
+    colGap,
+    labelH,
+    sidePad: 0,
+    gridHeight,
+  };
+}

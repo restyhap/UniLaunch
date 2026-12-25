@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOTTOM_INSET,
+  computeFolderLayout,
   computeLayout,
+  folderColumnCount,
   ICON_PX,
   MAX_COLUMNS,
   MAX_ROWS,
@@ -305,5 +307,43 @@ describe('computeLayout · manual columns / rows', () => {
     });
     expect(layout.cols).toBe(MIN_COLUMNS);
     expect(layout.rows).toBe(2);
+  });
+});
+
+describe('computeFolderLayout · dynamic square folder grid', () => {
+  it('grows columns as near-square: 9→3×3, 16→4×4, 25→5×5', () => {
+    for (const [count, cols, rows] of [
+      [2, 2, 1],
+      [3, 2, 2],
+      [9, 3, 3],
+      [10, 4, 3],
+      [16, 4, 4],
+      [17, 5, 4],
+      [25, 5, 5],
+      [36, 6, 6],
+    ] as const) {
+      expect(folderColumnCount(count)).toBe(cols);
+      const layout = computeFolderLayout(count, 1440, { iconSize: 'md', showLabels: true });
+      expect(layout.cols).toBe(cols);
+      expect(layout.rows).toBe(rows);
+      expect(layout.icon).toBe(ICON_PX.md);
+    }
+  });
+
+  it('widens the folder grid with member count', () => {
+    const nine = computeFolderLayout(9, 1440, { iconSize: 'md', showLabels: true });
+    const sixteen = computeFolderLayout(16, 1440, { iconSize: 'md', showLabels: true });
+    const twentyFive = computeFolderLayout(25, 1440, { iconSize: 'md', showLabels: true });
+    expect(widthUsed(nine)).toBeLessThan(widthUsed(sixteen));
+    expect(widthUsed(sixteen)).toBeLessThan(widthUsed(twentyFive));
+    expect(widthUsed(twentyFive)).toBeLessThanOrEqual(1400 - 52);
+  });
+
+  it('shrinks and clamps columns on a narrow window instead of overflowing the card', () => {
+    const narrow = computeFolderLayout(25, 480, { iconSize: 'lg', showLabels: true });
+    expect(narrow.cols).toBeLessThanOrEqual(4);
+    expect(narrow.rows).toBe(Math.ceil(25 / narrow.cols));
+    expect(widthUsed(narrow)).toBeLessThanOrEqual(480 - 64 - 52 + 0.01);
+    expect(narrow.icon).toBeGreaterThanOrEqual(36);
   });
 });
