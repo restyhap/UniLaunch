@@ -42,6 +42,11 @@ export interface FrostSettings {
   frostBlur: number;
   /** 透明磨砂：磨砂颗粒与霜纹强度（0–100）。 */
   frostTexture: number;
+  /** 深色主题：雾面亮度 / 桌面透出 / 背景模糊 / 颗粒霜纹。 */
+  frostDarkOpacity: number;
+  frostDarkClarity: number;
+  frostDarkBlur: number;
+  frostDarkTexture: number;
 }
 export type IconSize = 'sm' | 'md' | 'lg';
 export type SortMode = 'default' | 'name' | 'recent' | 'frequency' | 'custom';
@@ -74,6 +79,14 @@ export interface Settings {
   frostBlur: number;
   /** 磨砂颗粒与霜纹强度（0–100）。 */
   frostTexture: number;
+  /** 深色主题单独保存的雾面亮度（浅色使用上方 frostOpacity，旧配置自动迁移为浅色）。 */
+  frostDarkOpacity: number;
+  /** 深色主题：桌面透出（0–100）。 */
+  frostDarkClarity: number;
+  /** 深色主题：真实背景高斯模糊半径（px，0–60）。 */
+  frostDarkBlur: number;
+  /** 深色主题：磨砂颗粒与霜纹强度（0–100）。 */
+  frostDarkTexture: number;
   /** 背景磨砂模糊半径（px），0–36。 */
   backgroundBlur: number;
   iconSize: IconSize;

@@ -333,6 +333,20 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **修复**：`apps/macos.rs::launch` 改为非阻塞 `spawn()` 启动 `open`，后台线程 `child.wait()` 回收，不再等待首次校验；`lib.rs` 的 `launch_app`、`reveal_app`、`trash_app` 改为 `async` 命令并用 `spawn_blocking` 执行阻塞工作，避免冻结主线程。
 - **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E 131/131；`npx tauri build` 成功；`.app` 通过 codesign；DMG `UniLaunch_0.3.19_aarch64.dmg`（3,211,310 bytes，SHA-256 `dcf8c4e1c0851b85fcb6e5c8d979c2ae1b75b6d44dcd0581af05281f662a36c2`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.19 并启动。
 
+### 4.2.38 底栏/Dock 高度区域空白点击隐藏（0.3.20，本地未发布）
+
+- **根因**：底栏 `.footer` 设置 `pointer-events: none` 且未绑定 `handleStagePointerDown`；点击底栏/Dock 高度空白区域穿透到 `.app` 根节点，不触发隐藏。
+- **修复**：`.footer` 改为 `pointer-events: auto` 并绑定 `onPointerDown={handleStagePointerDown}`；排除列表加入 `.pager`（分页圆点按钮仍由 button 排除），点击底栏空白立即隐藏；点击分页圆点/按钮保持原行为。
+- **验证**：typecheck 0；Vitest 83/83；Rust 48/48；E2E **132/132**（新增底栏/Dock 高度空白点击隐藏断言）；`npx tauri build` 成功；`.app` 与 DMG 通过 codesign；DMG `UniLaunch_0.3.20_aarch64.dmg`（3,211,943 bytes，SHA-256 `05fa218f0e343d685a1d65955176cefc2f361d5eab55e0e80bdead354ded81c8`）`hdiutil verify` VALID；已本地安装 `/Applications/UniLaunch.app` 0.3.20 并启动。Sidebar Dock 中 UniLaunch 固定于访达后第 2 位（`manualSortOrder=1`）。
+
+### 4.2.39 深色模式磨砂效果优化：明暗两套参数与单一设置界面（0.3.21，本地未发布）
+
+- **策略**：浅色与深色各保存一组磨砂参数（雾面亮度 / 桌面透出 / 背景模糊 / 磨砂颗粒），自动模式按当前生效主题使用预设；手动模式只显示并编辑当前主题那一组，切换主题即读写对应字段，互不覆盖。
+- **参数**：浅色预设保持 `55 / 14 / 30 / 34`（亮度 / 透出 / 模糊 / 颗粒）；深色预设 `38 / 20 / 32 / 22`（降低雾面发白与颗粒，略增桌面透出与冷色暗角）。`Settings` 新增 `frostDarkOpacity / frostDarkClarity / frostDarkBlur / frostDarkTexture`，`mergeSettings` 单独校验并钳制，旧配置浅色字段原样保留，深色缺失字段回退独立默认值。
+- **实现**：`frost.ts` 新增 `FrostTheme`、`LIGHT_AUTO_FROST / DARK_AUTO_FROST`、`autoFrostValues(theme)` 与按主题读写的 `effectiveFrostValues(settings, theme)`；`App` 按 `effectiveTheme` 计算参数并在强制深浅色时调用新命令 `set_window_appearance` 同步原生 `NSAppearance`（`NSVisualEffectView` 材质一致）；`SettingsDrawer` 显示「主题：浅色/深色」并只写当前主题字段；`styles.css` 为深色单独降低 `.wallpaper-frost::after` 白色高光并加深 `.wallpaper-shade` 暗角；9 种语言补 `frostThemeScope`。
+- **验证**：typecheck 0；Vitest **84/84**（含明暗预设、两套手动参数独立读写、非法值钳制、旧配置迁移）；Rust **48/48**；E2E **133/133**（新增浅/深主题分别读取两套滑杆值与 `--wall-frost` / `--wall-texture` 图层同步断言，连续 2 次通过）；`npx tauri build` 成功；`.app` codesign 通过，已本地安装 `/Applications/UniLaunch.app` 0.3.21 并启动；DMG `UniLaunch_0.3.21_aarch64.dmg`（3,212,377 bytes，SHA-256 `11377a7214a1fcac02ec287f9ae1ee7d7f7b80840ffc2602af5fb80e1ca6587c`）`hdiutil verify` VALID。深色系统下实机截屏确认透明磨砂质感。
+- **附带**：E2E 修复拖放持久化等待竞态（改为等待自定义顺序实际写入）与删除弹窗 rAF 聚焦时序等待，非产品回归。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。

@@ -82,6 +82,11 @@ export const DEFAULT_SETTINGS: Settings = {
   frostClarity: 14,
   frostBlur: 30,
   frostTexture: 34,
+  // 深色主题单独校准：低雾面亮度、弱白色颗粒、略高桌面透出与模糊，避免发灰发白。
+  frostDarkOpacity: 38,
+  frostDarkClarity: 20,
+  frostDarkBlur: 32,
+  frostDarkTexture: 22,
   backgroundBlur: 15,
   iconSize: 'md',
   showLabels: true,

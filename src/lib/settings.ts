@@ -185,6 +185,18 @@ export function mergeSettings(raw: unknown): Settings {
   if (typeof source.frostTexture === 'number' && Number.isFinite(source.frostTexture)) {
     settings.frostTexture = Math.min(100, Math.max(0, Math.round(source.frostTexture)));
   }
+  if (typeof source.frostDarkOpacity === 'number' && Number.isFinite(source.frostDarkOpacity)) {
+    settings.frostDarkOpacity = Math.min(100, Math.max(0, Math.round(source.frostDarkOpacity)));
+  }
+  if (typeof source.frostDarkClarity === 'number' && Number.isFinite(source.frostDarkClarity)) {
+    settings.frostDarkClarity = Math.min(100, Math.max(0, Math.round(source.frostDarkClarity)));
+  }
+  if (typeof source.frostDarkBlur === 'number' && Number.isFinite(source.frostDarkBlur)) {
+    settings.frostDarkBlur = Math.min(60, Math.max(0, Math.round(source.frostDarkBlur)));
+  }
+  if (typeof source.frostDarkTexture === 'number' && Number.isFinite(source.frostDarkTexture)) {
+    settings.frostDarkTexture = Math.min(100, Math.max(0, Math.round(source.frostDarkTexture)));
+  }
   if (typeof source.showLabels === 'boolean') {
     settings.showLabels = source.showLabels;
   }

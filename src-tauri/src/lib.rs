@@ -663,6 +663,40 @@ fn set_frosted_blur(app: AppHandle, blur: f64) -> Result<(), String> {
     Ok(())
 }
 
+/// 让原生窗口/NSVisualEffectView 的外观跟随应用内强制主题，而不是仅跟随系统外观。
+#[tauri::command]
+fn set_window_appearance(app: AppHandle, theme: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::NSString;
+        let Some(window) = app.get_webview_window("main") else {
+            return Ok(());
+        };
+        let Ok(ptr) = window.ns_window() else {
+            return Ok(());
+        };
+        let name = if theme == "dark" {
+            "NSAppearanceNameDarkAqua"
+        } else {
+            "NSAppearanceNameAqua"
+        };
+        unsafe {
+            let ns_window = ptr.cast::<AnyObject>();
+            let appearance_name = NSString::from_str(name);
+            let appearance: *mut AnyObject =
+                msg_send![objc2::class!(NSAppearance), appearanceNamed: &*appearance_name];
+            if !appearance.is_null() {
+                let _: () = msg_send![ns_window, setAppearance: appearance];
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, theme);
+    Ok(())
+}
+
 /// 调整原生毛玻璃透出的清晰度（0–100）：数值越高，NSVisualEffectView 越透明，桌面/窗口轮廓越清晰。
 #[tauri::command]
 fn set_frosted_clarity(app: AppHandle, clarity: f64) -> Result<(), String> {
@@ -903,6 +937,7 @@ pub fn run() {
             restore_system_gestures,
             open_trackpad_settings,
             restore_launcher_window,
+            set_window_appearance,
             set_frosted_clarity,
             set_frosted_blur
         ])

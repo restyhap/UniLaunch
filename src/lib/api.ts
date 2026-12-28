@@ -98,7 +98,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
     return invoke<RuntimeInfo>('runtime_info');
   }
   return {
-    version: '0.3.19',
+    version: '0.3.21',
     platform: 'web',
     arch: 'web',
     sidebarActive: false,
@@ -327,6 +327,13 @@ export function onRescanRequested(handler: () => void): () => void {
     unlisten?.();
     unlisten = null;
   };
+}
+
+/** 同步原生窗口外观（NSAppearance），让强制深/浅色时原生毛玻璃材质与界面一致。 */
+export async function setWindowAppearance(theme: 'light' | 'dark'): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('set_window_appearance', { theme });
+  }
 }
 
 /** 调整透明磨砂壁纸的原生桌面清晰度（0–100，仅 macOS Tauri）。 */

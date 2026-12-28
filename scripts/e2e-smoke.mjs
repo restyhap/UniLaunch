@@ -1022,8 +1022,13 @@ async function main() {
       nodes.map((node) => node.getAttribute('data-tile-id')),
     );
     await dragTile(page, 'demo-figma', 'demo-firefox', 'right');
-    await waitForSettings(page, (s) => s.sortBy === 'custom', '拖放后切换为自定义排序');
-    await delay(250);
+    await waitForSettings(
+      page,
+      (s) =>
+        s.sortBy === 'custom' &&
+        s.customOrder.indexOf('demo-figma') > s.customOrder.indexOf('demo-firefox'),
+      '拖放后切换为自定义排序并写入新顺序',
+    );
     const afterDrag = await page.evaluate((key) => {
       const raw = window.localStorage.getItem(key);
       return raw ? JSON.parse(raw).settings.customOrder : [];
@@ -1252,9 +1257,34 @@ async function main() {
         duskTune.filter?.includes('12px'),
       `其他壁纸应使用相同的模糊/颗粒/亮度/桌面透出参数（${JSON.stringify(duskTune)}）`,
     );
+    const readThemeFrost = async () => ({
+      blur: await frostBlurSlider.inputValue(),
+      texture: await frostTextureSlider.inputValue(),
+      opacity: await frostOpacitySlider.inputValue(),
+      clarity: await frostClaritySlider.inputValue(),
+      frostVar: await page.locator('.app').evaluate((node) => node.style.getPropertyValue('--wall-frost')),
+      textureVar: await page.locator('.app').evaluate((node) => node.style.getPropertyValue('--wall-texture')),
+    });
+    await drawer.getByRole('button', { name: '浅色', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-theme') === 'light');
+    const lightThemeFrost = await readThemeFrost();
     await drawer.getByRole('button', { name: '深色', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.app')?.getAttribute('data-theme') === 'dark');
     ok(true, '切换深色主题应立即生效');
+    const darkThemeFrost = await readThemeFrost();
+    ok(
+      lightThemeFrost.blur === '12' &&
+        lightThemeFrost.texture === '35' &&
+        lightThemeFrost.opacity === '55' &&
+        lightThemeFrost.clarity === '14' &&
+        darkThemeFrost.blur === '32' &&
+        darkThemeFrost.texture === '22' &&
+        darkThemeFrost.opacity === '38' &&
+        darkThemeFrost.clarity === '20' &&
+        darkThemeFrost.frostVar === '0.380' &&
+        darkThemeFrost.textureVar === '0.220',
+      `浅/深色主题应分别读取两套独立磨砂参数并同步到图层（light=${JSON.stringify(lightThemeFrost)}, dark=${JSON.stringify(darkThemeFrost)}）`,
+    );
 
     await drawer.getByRole('button', { name: '大', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.pages-slide.is-active .tile').length === 40);
@@ -1433,6 +1463,19 @@ async function main() {
         chromeMotion.hide.includes('launcher-chrome-out'),
       `显示时仅顶栏/底栏做轻量入场，整页不做首次合成层动画；隐藏保留退场动画（${JSON.stringify(chromeMotion)}）`,
     );
+    // 底栏 / Dock 高度区域空白处也应隐藏界面。
+    await page.evaluate(() => {
+      window.__unilaunchHideCount = 0;
+    });
+    await page.mouse.move(200, 878);
+    await page.mouse.down();
+    await page.waitForFunction(() => window.__unilaunchHideCount === 1);
+    await page.mouse.up();
+    await page.waitForFunction(
+      () => !document.querySelector('.app')?.classList.contains('is-leaving'),
+    );
+    ok(true, '点击底栏 / Dock 高度空白处应隐藏界面');
+
     // 顶栏 / 搜索栏周围空白处也应像启动台空白一样隐藏；搜索框本身不隐藏。
     await page.evaluate(() => {
       window.__unilaunchHideCount = 0;
@@ -1492,10 +1535,12 @@ async function main() {
       deleteDialogText.includes('设计工具') && deleteDialogText.includes('废纸篓'),
       '删除确认弹窗应指明应用名称并说明会移到废纸篓',
     );
-    ok(
-      (await page.evaluate(() => document.activeElement?.textContent?.trim())) === '取消',
-      '删除确认弹窗默认应聚焦「取消」，避免误触',
+    await page.waitForFunction(
+      () => document.activeElement?.textContent?.trim() === '取消',
+      null,
+      { timeout: 4000 },
     );
+    ok(true, '删除确认弹窗默认应聚焦「取消」，避免误触');
     await page.getByRole('button', { name: '移到废纸篓' }).click();
     await page.locator('.modal-card').waitFor({ state: 'detached' });
     await page.locator('[data-tile-id="demo-figma"]').waitFor({ state: 'detached' });

@@ -37,6 +37,7 @@ import { BrandMark } from './BrandMark';
 
 interface SettingsDrawerProps {
   settings: Settings;
+  effectiveTheme: 'light' | 'dark';
   runtime: RuntimeInfo | null;
   apps: AppEntry[];
   layout: LayoutMetrics;
@@ -129,6 +130,7 @@ function SelectShell({ children }: { children: ReactNode }) {
 
 export function SettingsDrawer({
   settings,
+  effectiveTheme,
   runtime,
   apps,
   layout,
@@ -270,7 +272,34 @@ export function SettingsDrawer({
   const hiddenApps = apps.filter((app) => settings.hidden.includes(app.id));
   const renamedCount = Object.keys(settings.renamed).length;
   const mod = modifierKeyLabel(platform);
-  const frostValues = effectiveFrostValues(settings);
+  const frostValues = effectiveFrostValues(settings, effectiveTheme);
+  const updateFrostValue = (field: 'opacity' | 'clarity' | 'blur' | 'texture', value: number): void => {
+    onChange((previous) => {
+      if (effectiveTheme === 'dark') {
+        switch (field) {
+          case 'opacity':
+            return { ...previous, frostAuto: false, frostDarkOpacity: value };
+          case 'clarity':
+            return { ...previous, frostAuto: false, frostDarkClarity: value };
+          case 'blur':
+            return { ...previous, frostAuto: false, frostDarkBlur: value };
+          case 'texture':
+            return { ...previous, frostAuto: false, frostDarkTexture: value };
+        }
+      }
+      switch (field) {
+        case 'opacity':
+          return { ...previous, frostAuto: false, frostOpacity: value };
+        case 'clarity':
+          return { ...previous, frostAuto: false, frostClarity: value };
+        case 'blur':
+          return { ...previous, frostAuto: false, frostBlur: value };
+        case 'texture':
+          return { ...previous, frostAuto: false, frostTexture: value };
+      }
+    });
+  };
+
   const frostOpacityStyle: RangeStyle = { '--range-fill': `${frostValues.opacity}%` };
   const frostClarityStyle: RangeStyle = { '--range-fill': `${frostValues.clarity}%` };
   const frostBlurStyle: RangeStyle = {
@@ -379,13 +408,16 @@ export function SettingsDrawer({
                 <div className="frost-panel-head">
                   <span className="frost-panel-title">{t('frostTitle')}</span>
                   <span className="setting-hint">
+                    {t('frostThemeScope', {
+                      theme: t(effectiveTheme === 'dark' ? 'theme.dark' : 'theme.light'),
+                    })}
                     {settings.frostAuto
-                      ? t('frostAutoValues', {
+                      ? ` · ${t('frostAutoValues', {
                           blur: frostValues.blur,
                           texture: frostValues.texture,
                           opacity: frostValues.opacity,
-                        })
-                      : t('frostTitle')}
+                        })}`
+                      : ''}
                   </span>
                 </div>
                 <div className="setting-item is-inline">
@@ -402,12 +434,19 @@ export function SettingsDrawer({
                         frostAuto: next,
                         ...(next
                           ? {}
-                          : {
-                              frostOpacity: frostValues.opacity,
-                              frostClarity: frostValues.clarity,
-                              frostBlur: frostValues.blur,
-                              frostTexture: frostValues.texture,
-                            }),
+                          : effectiveTheme === 'dark'
+                            ? {
+                                frostDarkOpacity: frostValues.opacity,
+                                frostDarkClarity: frostValues.clarity,
+                                frostDarkBlur: frostValues.blur,
+                                frostDarkTexture: frostValues.texture,
+                              }
+                            : {
+                                frostOpacity: frostValues.opacity,
+                                frostClarity: frostValues.clarity,
+                                frostBlur: frostValues.blur,
+                                frostTexture: frostValues.texture,
+                              }),
                       }))
                     }
                   />
@@ -428,13 +467,7 @@ export function SettingsDrawer({
                       disabled={settings.frostAuto}
                       style={frostBlurStyle}
                       aria-label={t('frostBlur')}
-                      onChange={(event) =>
-                        onChange((previous) => ({
-                          ...previous,
-                          frostAuto: false,
-                          frostBlur: Number(event.target.value),
-                        }))
-                      }
+                      onChange={(event) => updateFrostValue('blur', Number(event.target.value))}
                     />
                     <span className="range-value">{frostValues.blur}px</span>
                   </div>
@@ -455,13 +488,7 @@ export function SettingsDrawer({
                       disabled={settings.frostAuto}
                       style={frostTextureStyle}
                       aria-label={t('frostTexture')}
-                      onChange={(event) =>
-                        onChange((previous) => ({
-                          ...previous,
-                          frostAuto: false,
-                          frostTexture: Number(event.target.value),
-                        }))
-                      }
+                      onChange={(event) => updateFrostValue('texture', Number(event.target.value))}
                     />
                     <span className="range-value">{frostValues.texture}%</span>
                   </div>
@@ -482,13 +509,7 @@ export function SettingsDrawer({
                       disabled={settings.frostAuto}
                       style={frostOpacityStyle}
                       aria-label={t('frostOpacity')}
-                      onChange={(event) =>
-                        onChange((previous) => ({
-                          ...previous,
-                          frostAuto: false,
-                          frostOpacity: Number(event.target.value),
-                        }))
-                      }
+                      onChange={(event) => updateFrostValue('opacity', Number(event.target.value))}
                     />
                     <span className="range-value">{frostValues.opacity}%</span>
                   </div>
@@ -509,13 +530,7 @@ export function SettingsDrawer({
                       disabled={settings.frostAuto}
                       style={frostClarityStyle}
                       aria-label={t('frostClarity')}
-                      onChange={(event) =>
-                        onChange((previous) => ({
-                          ...previous,
-                          frostAuto: false,
-                          frostClarity: Number(event.target.value),
-                        }))
-                      }
+                      onChange={(event) => updateFrostValue('clarity', Number(event.target.value))}
                     />
                     <span className="range-value">{frostValues.clarity}%</span>
                   </div>

@@ -52,7 +52,7 @@ export type MessageKey =
   | 'icon.sm' | 'icon.md' | 'icon.lg' | 'showLabels' | 'showLabelsHint' | 'language' | 'languageHint'
   | 'frostTitle' | 'frostAuto' | 'frostAutoHint' | 'frostBlur' | 'frostBlurHint'
   | 'frostTexture' | 'frostTextureHint' | 'frostOpacity' | 'frostOpacityHint'
-  | 'frostClarity' | 'frostClarityHint' | 'frostAutoValues'
+  | 'frostClarity' | 'frostClarityHint' | 'frostAutoValues' | 'frostThemeScope'
   | 'settings.layout' | 'columns' | 'columnsHint' | 'columnsDecrease' | 'columnsIncrease'
   | 'columnsAuto' | 'columnsValue' | 'stepperHint' | 'restoreAuto'
   | 'rows' | 'rowsHint' | 'rowsDecrease' | 'rowsIncrease' | 'rowsAuto' | 'rowsValue'
@@ -143,6 +143,7 @@ const en: Record<MessageKey, string> = {
   'showLabels': 'Show app names', 'showLabelsHint': 'When off, only icons show; hover still reveals names',
   'language': 'Language', 'languageHint': 'Changes all interface and settings text immediately',
   'frostTitle': 'Clear Frost tuning', 'frostAuto': 'Auto tune', 'frostAutoHint': 'Tune real blur radius, frost grain and mist brightness from background blur', 'frostBlur': 'Backdrop blur', 'frostBlurHint': 'Controls the real Gaussian blur radius behind the launcher; higher softens outlines', 'frostTexture': 'Frost grain', 'frostTextureHint': 'Adds fine grain and frost texture only, without changing brightness',
+  'frostThemeScope': 'Theme: {theme}',
   'frostOpacity': 'Mist brightness', 'frostOpacityHint': 'Adjusts white-mist brightness only, without changing blur or grain', 'frostClarity': 'Desktop show-through', 'frostClarityHint': 'Higher reveals more window and file outlines behind',
   'frostAutoValues': 'Auto: blur {blur}px · grain {texture}% · brightness {opacity}%',
   'settings.layout': 'Layout', 'columns': 'Apps per row',
@@ -338,6 +339,7 @@ const de: Partial<Record<MessageKey, string>> = {
   'language': 'Sprache',
   'languageHint': 'Ändert Oberfläche und Einstellungen sofort',
   'frostTitle': 'Klarfrost', 'frostAuto': 'Automatisch', 'frostAutoHint': 'Passt echten Unschärferadius, Frostkörnung und Nebelligkeit an.', 'frostBlur': 'Hintergrundunschärfe', 'frostBlurHint': 'Echter Gauß-Unschärferadius; höher lässt Konturen weicher werden.', 'frostTexture': 'Frostkörnung', 'frostTextureHint': 'Fügt feine Körnung und Froststruktur hinzu, ohne die Helligkeit zu ändern.',
+  'frostThemeScope': 'Thema: {theme}',
   'frostOpacity': 'Nebelligkeit', 'frostOpacityHint': 'Ändert nur die Helligkeit der weißen Nebelschicht, nicht Unschärfe oder Körnung.', 'frostClarity': 'Desktop-Durchschein', 'frostClarityHint': 'Höher zeigt mehr Fensterkonturen dahinter.',
   'frostAutoValues': 'Auto: Unschärfe {blur}px · Körnung {texture}% · Helligkeit {opacity}%',
   'settings.layout': 'Layout',
@@ -560,6 +562,7 @@ const fr: Partial<Record<MessageKey, string>> = {
   'language': 'Langue',
   'languageHint': 'Modifie immédiatement l’interface et les réglages',
   'frostTitle': 'Réglage du givre', 'frostAuto': 'Auto', 'frostAutoHint': 'Ajuste le rayon de flou réel, le grain et la luminosité de la brume.', 'frostBlur': 'Flou d’arrière-plan', 'frostBlurHint': 'Contrôle le vrai rayon de flou gaussien ; plus haut adoucit les contours.', 'frostTexture': 'Grain de givre', 'frostTextureHint': 'Ajoute un grain fin et une texture de givre sans changer la luminosité.',
+  'frostThemeScope': 'Thème : {theme}',
   'frostOpacity': 'Luminosité de la brume', 'frostOpacityHint': 'Règle seulement la luminosité du voile blanc, pas le flou ni le grain.', 'frostClarity': 'Transparence du bureau', 'frostClarityHint': 'Plus haut révèle davantage les contours des fenêtres derrière.',
   'frostAutoValues': 'Auto : flou {blur}px · grain {texture}% · luminosité {opacity}%',
   'settings.layout': 'Disposition',
@@ -782,6 +785,7 @@ const es: Partial<Record<MessageKey, string>> = {
   'language': 'Idioma',
   'languageHint': 'Cambia la interfaz y los ajustes al instante',
   'frostTitle': 'Ajuste de escarcha', 'frostAuto': 'Ajuste automático', 'frostAutoHint': 'Ajusta el radio de desenfoque real, el grano y el brillo de la niebla.', 'frostBlur': 'Desenfoque de fondo', 'frostBlurHint': 'Controla el radio real de desenfoque gaussiano; más alto suaviza los contornos.', 'frostTexture': 'Grano de escarcha', 'frostTextureHint': 'Añade grano fino y textura de escarcha sin cambiar el brillo.',
+  'frostThemeScope': 'Tema: {theme}',
   'frostOpacity': 'Brillo de la niebla', 'frostOpacityHint': 'Ajusta solo el brillo de la niebla blanca, sin cambiar desenfoque ni grano.', 'frostClarity': 'Transparencia del escritorio', 'frostClarityHint': 'Más alto revela más contornos de ventanas detrás.',
   'frostAutoValues': 'Auto: desenfoque {blur}px · grano {texture}% · brillo {opacity}%',
   'settings.layout': 'Diseño',
@@ -1004,6 +1008,7 @@ const it: Partial<Record<MessageKey, string>> = {
   'language': 'Lingua',
   'languageHint': 'Cambia subito interfaccia e impostazioni',
   'frostTitle': 'Regolazione gelo', 'frostAuto': 'Regolazione auto', 'frostAutoHint': 'Regola il raggio di sfocatura reale, la grana e la luminosità della foschia.', 'frostBlur': 'Sfocatura sfondo', 'frostBlurHint': 'Controlla il vero raggio di sfocatura gaussiana; più alto ammorbidisce i contorni.', 'frostTexture': 'Grana gelo', 'frostTextureHint': 'Aggiunge grana fine e texture gelo senza cambiare la luminosità.',
+  'frostThemeScope': 'Tema: {theme}',
   'frostOpacity': 'Luminosità foschia', 'frostOpacityHint': 'Regola solo la luminosità del velo bianco, non sfocatura o grana.', 'frostClarity': 'Trasparenza desktop', 'frostClarityHint': 'Più alto mostra più contorni delle finestre dietro.',
   'frostAutoValues': 'Auto: sfocatura {blur}px · grana {texture}% · luminosità {opacity}%',
   'settings.layout': 'Layout',
@@ -1226,6 +1231,7 @@ const ko: Partial<Record<MessageKey, string>> = {
   'language': '언어',
   'languageHint': '선택하면 인터페이스와 설정이 즉시 바뀝니다',
   'frostTitle': '투명 프로스트 조정', 'frostAuto': '자동 조절', 'frostAutoHint': '실제 흐림 반경·프로스트 입자·안개 밝기를 배경 흐림에 맞춰 자동 조절합니다.', 'frostBlur': '배경 흐림', 'frostBlurHint': '실제 가우시안 흐림 반경을 조절합니다. 높을수록 뒤 윤곽이 부드러워집니다.', 'frostTexture': '프로스트 입자', 'frostTextureHint': '밝기 변화 없이 미세 입자와 서리 질감만 더합니다.',
+  'frostThemeScope': '테마: {theme}',
   'frostOpacity': '안개 밝기', 'frostOpacityHint': '흰 안개 밝기만 조절하며 흐림과 입자는 바꾸지 않습니다.', 'frostClarity': '데스크톱 투과', 'frostClarityHint': '높을수록 뒤 창 윤곽이 더 잘 보입니다.',
   'frostAutoValues': '자동 값: 흐림 {blur}px · 입자 {texture}% · 밝기 {opacity}%',
   'settings.layout': '배치',
@@ -1448,6 +1454,7 @@ const ru: Partial<Record<MessageKey, string>> = {
   'language': 'Язык',
   'languageHint': 'Интерфейс и настройки меняются сразу',
   'frostTitle': 'Настройка инея', 'frostAuto': 'Автонастройка', 'frostAutoHint': 'Подбирает радиус размытия, зерно и яркость дымки автоматически.', 'frostBlur': 'Размытие фона', 'frostBlurHint': 'Управляет реальным радиусом гауссова размытия; выше — мягче контуры.', 'frostTexture': 'Зерно инея', 'frostTextureHint': 'Добавляет мелкое зерно и текстуру инея без изменения яркости.',
+  'frostThemeScope': 'Тема: {theme}',
   'frostOpacity': 'Яркость дымки', 'frostOpacityHint': 'Меняет только яркость белой дымки, не размытие и зерно.', 'frostClarity': 'Прозрачность рабочего стола', 'frostClarityHint': 'Выше — виднее контуры окон позади.',
   'frostAutoValues': 'Авто: размытие {blur}px · зерно {texture}% · яркость {opacity}%',
   'settings.layout': 'Компоновка',
@@ -1670,6 +1677,7 @@ const ptBR: Partial<Record<MessageKey, string>> = {
   'language': 'Idioma',
   'languageHint': 'Altera a interface e os ajustes imediatamente',
   'frostTitle': 'Ajuste do vidro fosco', 'frostAuto': 'Ajuste automático', 'frostAutoHint': 'Ajusta raio de desfoque real, granulação e brilho da névoa automaticamente.', 'frostBlur': 'Desfoque de fundo', 'frostBlurHint': 'Controla o raio real de desfoque gaussiano; mais alto suaviza contornos.', 'frostTexture': 'Granulação fosca', 'frostTextureHint': 'Adiciona granulação fina e textura de gelo sem mudar o brilho.',
+  'frostThemeScope': 'Tema: {theme}',
   'frostOpacity': 'Brilho da névoa', 'frostOpacityHint': 'Ajusta apenas o brilho da névoa branca, sem mudar desfoque ou granulação.', 'frostClarity': 'Transparência do desktop', 'frostClarityHint': 'Mais alto revela mais contornos de janelas atrás.',
   'frostAutoValues': 'Auto: desfoque {blur}px · granulação {texture}% · brilho {opacity}%',
   'settings.layout': 'Layout',
@@ -1839,6 +1847,7 @@ const zhCN: Record<MessageKey, string> = {
   'showLabels': '显示应用名称', 'showLabelsHint': '关闭后只显示图标，悬停仍可查看名称',
   'language': '界面语言', 'languageHint': '选择后界面与设置内容立即切换',
   'frostTitle': '透明磨砂参数', 'frostAuto': '自动调节', 'frostAutoHint': '根据背景磨砂强度自动匹配真实模糊半径、磨砂颗粒与雾面亮度', 'frostBlur': '背景模糊', 'frostBlurHint': '控制真实的背景高斯模糊半径，越高背后轮廓越柔和', 'frostTexture': '磨砂颗粒', 'frostTextureHint': '叠加细颗粒与霜纹，只改变磨砂质感，不改变明暗',
+  'frostThemeScope': '主题：{theme}',
   'frostOpacity': '雾面亮度', 'frostOpacityHint': '只调整白雾覆盖的明暗，不改变模糊和颗粒', 'frostClarity': '桌面透出', 'frostClarityHint': '数值越高，越能看清背后窗口的明暗轮廓',
   'frostAutoValues': '自动参数：模糊 {blur}px · 颗粒 {texture}% · 亮度 {opacity}%',
   'settings.layout': '布局', 'columns': '每行应用数',

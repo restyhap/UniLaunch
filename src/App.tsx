@@ -47,6 +47,7 @@ import {
   savePersistedState,
   setAutostartEnabled,
   setFrostedBlur,
+  setWindowAppearance,
   setGestureEnabled,
   setFrostedClarity,
   setGlobalHotkey,
@@ -190,17 +191,6 @@ export default function App() {
     () => (key: MessageKey, vars?: Record<string, string | number>) => translate(settings.language, key, vars),
     [settings.language],
   );
-  const frostValues = useMemo(
-    () => effectiveFrostValues(settings),
-    [
-      settings.backgroundBlur,
-      settings.frostAuto,
-      settings.frostOpacity,
-      settings.frostClarity,
-      settings.frostBlur,
-      settings.frostTexture,
-    ],
-  );
   const [hydrated, setHydrated] = useState(false);
   const [apps, setApps] = useState<AppEntry[] | null>(null);
   const [platform, setPlatform] = useState<string>(() => (isTauriRuntime() ? '' : 'web'));
@@ -240,6 +230,34 @@ export default function App() {
     }
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
+
+  const effectiveTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
+  const frostValues = useMemo(
+    () => effectiveFrostValues(settings, effectiveTheme),
+    [
+      effectiveTheme,
+      settings.backgroundBlur,
+      settings.frostAuto,
+      settings.frostOpacity,
+      settings.frostClarity,
+      settings.frostBlur,
+      settings.frostTexture,
+      settings.frostDarkOpacity,
+      settings.frostDarkClarity,
+      settings.frostDarkBlur,
+      settings.frostDarkTexture,
+    ],
+  );
+
+  // 强制深浅色时同步原生窗口外观，保证 NSVisualEffectView 的毛玻璃材质与主题一致。
+  useEffect(() => {
+    if (!isTauriRuntime()) {
+      return;
+    }
+    void setWindowAppearance(effectiveTheme).catch((error: unknown) => {
+      console.warn('同步窗口外观失败', error);
+    });
+  }, [effectiveTheme]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const folderCardRef = useRef<HTMLDivElement>(null);
@@ -698,8 +716,6 @@ export default function App() {
     ],
   );
 
-
-  const effectiveTheme = settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : settings.theme;
 
   const view = useMemo(() => buildCatalogView(apps ?? [], settings), [apps, settings]);
   const searchHits = useMemo(
@@ -1991,7 +2007,7 @@ export default function App() {
     }
     if (
       target.closest(
-        '[data-tile-id], button, a, input, select, textarea, .search-field, .brand-chip, .empty-state, .folder-head, .context-menu, .modal-card',
+        '[data-tile-id], button, a, input, select, textarea, .search-field, .brand-chip, .pager, .empty-state, .folder-head, .context-menu, .modal-card',
       )
     ) {
       return;
@@ -2519,7 +2535,11 @@ export default function App() {
             ) : null}
           </main>
 
-          <footer className="footer" inert={activeFolder !== null}>
+          <footer
+            className="footer"
+            inert={activeFolder !== null}
+            onPointerDown={handleStagePointerDown}
+          >
             {mode === 'pages' && totalPages > 1 ? (
               <div className="pager" role="group" aria-label={t('footer.pagesAria')}>
                 {Array.from({ length: totalPages }, (_, index) => {
@@ -2649,6 +2669,7 @@ export default function App() {
           {settingsOpen ? (
             <SettingsDrawer
               settings={settings}
+              effectiveTheme={effectiveTheme}
               runtime={runtime}
               apps={apps ?? []}
               layout={layout}
