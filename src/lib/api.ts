@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEMO_APPS } from './demo';
-import type { GestureStatus, PersistedState, RuntimeInfo, ScanResult } from './types';
+import type { GestureStatus, PersistedState, RuntimeInfo, ScanResult, ThemeMode } from './types';
 import type { ScrollPhase } from './nativeWheel';
 import { getActiveLocale, translate } from './i18nCore';
 
@@ -329,8 +329,8 @@ export function onRescanRequested(handler: () => void): () => void {
   };
 }
 
-/** 同步原生窗口外观（NSAppearance），让强制深/浅色时原生毛玻璃材质与界面一致。 */
-export async function setWindowAppearance(theme: 'light' | 'dark'): Promise<void> {
+/** 同步原生窗口外观（NSAppearance）：显式深/浅色强制外观，system 清除强制以跟随系统。 */
+export async function setWindowAppearance(theme: ThemeMode): Promise<void> {
   if (isTauriRuntime()) {
     await invoke<void>('set_window_appearance', { theme });
   }

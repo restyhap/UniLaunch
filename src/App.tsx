@@ -249,15 +249,22 @@ export default function App() {
     ],
   );
 
-  // 强制深浅色时同步原生窗口外观，保证 NSVisualEffectView 的毛玻璃材质与主题一致。
+  // 同步原生窗口外观：显式深浅色强制外观；跟随系统时清除强制，交由系统决定。
   useEffect(() => {
     if (!isTauriRuntime()) {
       return;
     }
-    void setWindowAppearance(effectiveTheme).catch((error: unknown) => {
-      console.warn('同步窗口外观失败', error);
-    });
-  }, [effectiveTheme]);
+    void setWindowAppearance(settings.theme)
+      .then(() => {
+        // 从显式主题切回跟随系统后，原生外观已释放，重新读取系统的深浅色。
+        if (settings.theme === 'system' && typeof window.matchMedia === 'function') {
+          setSystemDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn('同步窗口外观失败', error);
+      });
+  }, [settings.theme]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const folderCardRef = useRef<HTMLDivElement>(null);

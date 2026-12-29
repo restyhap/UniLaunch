@@ -663,7 +663,16 @@ fn set_frosted_blur(app: AppHandle, blur: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// 让原生窗口/NSVisualEffectView 的外观跟随应用内强制主题，而不是仅跟随系统外观。
+/// 将应用主题映射为原生外观名；system 返回 None 表示清除窗口强制外观、交还系统决定。
+fn appearance_name_for_theme(theme: &str) -> Option<&'static str> {
+    match theme {
+        "dark" => Some("NSAppearanceNameDarkAqua"),
+        "light" => Some("NSAppearanceNameAqua"),
+        _ => None,
+    }
+}
+
+/// 同步原生窗口/NSVisualEffectView 的外观：显式深浅色强制一致，system 清除强制跟随系统。
 #[tauri::command]
 fn set_window_appearance(app: AppHandle, theme: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -677,24 +686,43 @@ fn set_window_appearance(app: AppHandle, theme: String) -> Result<(), String> {
         let Ok(ptr) = window.ns_window() else {
             return Ok(());
         };
-        let name = if theme == "dark" {
-            "NSAppearanceNameDarkAqua"
-        } else {
-            "NSAppearanceNameAqua"
-        };
         unsafe {
             let ns_window = ptr.cast::<AnyObject>();
-            let appearance_name = NSString::from_str(name);
-            let appearance: *mut AnyObject =
-                msg_send![objc2::class!(NSAppearance), appearanceNamed: &*appearance_name];
-            if !appearance.is_null() {
-                let _: () = msg_send![ns_window, setAppearance: appearance];
+            match appearance_name_for_theme(&theme) {
+                Some(name) => {
+                    let appearance_name = NSString::from_str(name);
+                    let appearance: *mut AnyObject = msg_send![
+                        objc2::class!(NSAppearance),
+                        appearanceNamed: &*appearance_name
+                    ];
+                    if !appearance.is_null() {
+                        let _: () = msg_send![ns_window, setAppearance: appearance];
+                    }
+                }
+                None => {
+                    // nil = 移除显式外观覆盖，窗口与 WKWebView 恢复跟随系统深浅色。
+                    let _: () =
+                        msg_send![ns_window, setAppearance: std::ptr::null_mut::<AnyObject>()];
+                }
             }
         }
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, theme);
     Ok(())
+}
+
+#[cfg(test)]
+mod window_appearance_tests {
+    use super::appearance_name_for_theme;
+
+    #[test]
+    fn maps_explicit_themes_and_clears_override_for_system() {
+        assert_eq!(appearance_name_for_theme("dark"), Some("NSAppearanceNameDarkAqua"));
+        assert_eq!(appearance_name_for_theme("light"), Some("NSAppearanceNameAqua"));
+        assert_eq!(appearance_name_for_theme("system"), None);
+        assert_eq!(appearance_name_for_theme("unexpected"), None);
+    }
 }
 
 /// 调整原生毛玻璃透出的清晰度（0–100）：数值越高，NSVisualEffectView 越透明，桌面/窗口轮廓越清晰。

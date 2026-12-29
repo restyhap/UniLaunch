@@ -347,6 +347,12 @@ hdiutil verify src-tauri/target/release/bundle/dmg/UniLaunch_0.3.0_aarch64.dmg  
 - **验证**：typecheck 0；Vitest **84/84**（含明暗预设、两套手动参数独立读写、非法值钳制、旧配置迁移）；Rust **48/48**；E2E **133/133**（新增浅/深主题分别读取两套滑杆值与 `--wall-frost` / `--wall-texture` 图层同步断言，连续 2 次通过）；`npx tauri build` 成功；`.app` codesign 通过，已本地安装 `/Applications/UniLaunch.app` 0.3.21 并启动；DMG `UniLaunch_0.3.21_aarch64.dmg`（3,212,377 bytes，SHA-256 `11377a7214a1fcac02ec287f9ae1ee7d7f7b80840ffc2602af5fb80e1ca6587c`）`hdiutil verify` VALID。深色系统下实机截屏确认透明磨砂质感。
 - **附带**：E2E 修复拖放持久化等待竞态（改为等待自定义顺序实际写入）与删除弹窗 rAF 聚焦时序等待，非产品回归。
 
+### 4.2.40 修复「跟随系统」主题被原生外观强制锁定（0.3.22）
+
+- **根因**：0.3.21 的 `set_window_appearance` 只接受 `light/dark`，`App.tsx` 在 `settings.theme = "system"` 时仍把解析后的 `effectiveTheme` 传给后端并强制设置 `NSAppearanceNameDarkAqua/Aqua`。应用在深色系统启动后窗口被钉死在深色，系统切换到浅色时 `prefers-color-scheme` 不再变化，界面一直停留旧外观。
+- **修复**：`set_window_appearance` 改接收 `system/light/dark`；仅显式浅/深色强制 `NSAppearanceNameAqua/DarkAqua`，`system` 时调用 `setAppearance(nil)` 清除窗口覆盖，交还系统决定；前端改传 `settings.theme` 并在切回跟随系统后重读 `prefers-color-scheme`。
+- **验证**：typecheck 0；Vitest 84/84；Rust **49/49**（新增 `maps_explicit_themes_and_clears_override_for_system`）；E2E **133/133**；`npx tauri build` 成功；`.app` codesign 通过；DMG `UniLaunch_0.3.22_aarch64.dmg`（3,207,929 bytes，SHA-256 `9e3f08f14a501bdb7d734e73e909ad100611cc79504f577543534c9a2576cdd7`）`hdiutil verify` VALID；已本地替换安装 `/Applications/UniLaunch.app` 0.3.22 并启动，浅色系统下实机截屏确认为白天模式。
+
 ### 4.3 点击应用 / 空白隐藏（0.2.2 延续）
 
 - `open -a Calculator` → `open -a TextEdit` → `open Calculator.app` 实测前台依次切换。
